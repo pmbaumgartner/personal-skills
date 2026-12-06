@@ -121,7 +121,7 @@ codex_defaults() {
 
 # Describe a model or effort setting: the override if given, else the default.
 describe() {
-  if [ -n "$1" ]; then echo "$1"; elif [ -n "$2" ]; then echo "$2 (default)"; else echo "agent's built-in default"; fi
+  if [ -n "$1" ]; then echo "$1"; elif [ -n "$2" ]; then echo "$2 (from settings)"; else echo "agent's built-in default"; fi
 }
 
 cmd_defaults() {
@@ -151,7 +151,8 @@ rollback() {
 }
 
 cmd_run() {
-  local here=0 close=0 cwd=$PWD prompt workdir rel="" tool out model="" effort="" d block scope
+  local here=0 close=0 cwd=$PWD prompt workdir rel="" tool out model="" effort="" d block scope v
+  local env_args=(--env PATH)
   while [ $# -gt 0 ]; do
     case $1 in
       --here) here=1; shift ;;
@@ -174,6 +175,7 @@ cmd_run() {
   done
   [ -n "${REX_BLOCK:-}" ] || die "REX_BLOCK is not set; run this inside a Rex terminal"
   [ "$prompt" = - ] || { [ -r "$prompt" ] && [ ! -d "$prompt" ]; } || die "cannot read prompt file: $prompt"
+  [ "$prompt" != - ] || [ ! -t 0 ] || die "PROMPT_FILE is -, but standard input is a terminal; pipe the prompt in"
   cwd=$(cd -- "$cwd" && pwd)
   if [ "$here" -eq 0 ]; then
     top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) ||
@@ -238,9 +240,15 @@ EOF
   printf 'model: %s  effort: %s\n' "$(describe "$model" "${d%%	*}")" "$(describe "$effort" "${d#*	}")" >"$run_dir/settings"
   if [ "$close" -eq 1 ]; then : >"$run_dir/close"; fi
 
+  # The tab does not inherit this shell's environment. Pass on what the
+  # settings lookup above read, so the agent uses the model it reported.
+  for v in ANTHROPIC_MODEL CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR; do
+    if [ -n "${!v:-}" ]; then env_args+=(--env "$v"); fi
+  done
+
   # From here the agent may be running, so keep its state whatever happens.
   trap - EXIT
-  out=$(rex window new "↳ $agent: $title" -c "$workdir" --env PATH --keep-open \
+  out=$(rex window new "↳ $agent: $title" -c "$workdir" "${env_args[@]}" --keep-open \
     --focus=false --json -- "$self" __exec "$run_dir") ||
     die "Rex did not confirm the tab started. If no tab opened, remove $run_dir$([ -z "$top" ] || echo " and run: git -C '$top' worktree remove --force '$run_dir/worktree'; git -C '$top' branch -D 'delegate/$id'")"
   # The tab records its own block too, in case Rex's reply lacks it.
@@ -281,28 +289,37 @@ descendants() {
   done
 }
 
-alive() {
+# Print the live processes among $1 and everything now below them.
+live_tree() {
   local pid
-  for pid in "$@"; do
-    if kill -0 "$pid" 2>/dev/null; then return 0; fi
-  done
-  return 1
+  for pid in $1; do
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "$pid"
+      descendants "$pid"
+    fi
+  done | sort -u
 }
 
-# Stop the agent and everything it started, then exit with status $1. A trap
-# runs only between commands, which is why the agent runs in the background.
+# Stop the agent and the processes it started, then exit with status $1. Each
+# round looks again, to catch processes started since the last one; those
+# whose parent has exited are still found because they were seen before. A
+# process that detached before it was seen can outlive the run. A trap runs
+# only between commands, which is why the agent runs in the background.
 stop() {
   local pids
   trap '' INT TERM HUP
   if [ -n "$agent_pid" ]; then
-    # shellcheck disable=SC2207 # process IDs
-    pids=("$agent_pid" $(descendants "$agent_pid"))
-    kill -TERM "${pids[@]}" 2>/dev/null || true
+    pids=$agent_pid
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-      alive "${pids[@]}" || break
+      pids=$(live_tree "$pids")
+      [ -n "$pids" ] || break
+      # shellcheck disable=SC2086 # process IDs
+      kill -TERM $pids 2>/dev/null || true
       sleep 0.5
     done
-    kill -KILL "${pids[@]}" 2>/dev/null || true
+    pids=$(live_tree "$pids")
+    # shellcheck disable=SC2086 # process IDs
+    if [ -n "$pids" ]; then kill -KILL $pids 2>/dev/null || true; fi
     wait "$agent_pid" 2>/dev/null || true
   fi
   exit "$1"
@@ -423,17 +440,31 @@ cmd_wait() {
 }
 
 cmd_clean() {
-  local force=0 run_dir block git_dir="" changes commits
-  if [ "${1:-}" = --force ]; then force=1; shift; fi
+  local force=0 run_dir root id base block git_dir="" branch="" changes commits
+  local remove_args=()
+  if [ "${1:-}" = --force ]; then force=1; remove_args=(--force); shift; fi
   [ $# -eq 1 ] || usage
-  run_dir=${1%/}
+  # Delete only a run directory that run made: a direct child of the state root.
+  [ -d "$1" ] && [ ! -L "${1%/}" ] || die "not a run directory: $1"
+  run_dir=$(cd -- "$1" && pwd -P)
+  root=$(cd -- "$state_root" 2>/dev/null && pwd -P) || die "not a rex-delegate run: $run_dir"
+  [ "${run_dir%/*}" = "$root" ] && [ -f "$run_dir/agent" ] || die "not a rex-delegate run: $run_dir"
   [ -f "$run_dir/exit" ] || die "no exit status recorded; the run may still be going: $run_dir"
-  if [ -d "$run_dir/worktree" ]; then
+  id=${run_dir##*/}
+  if [ -f "$run_dir/base" ] || [ -d "$run_dir/worktree" ]; then
+    base=$(cat "$run_dir/base" 2>/dev/null || true)
+    [ -n "$base" ] || die "no base commit recorded in $run_dir; check branch delegate/$id by hand"
+    [ -d "$run_dir/worktree" ] || die "$run_dir/worktree is missing; check branch delegate/$id by hand"
     # The original repository's git directory, for removing the worktree.
     git_dir=$(git -C "$run_dir/worktree" rev-parse --path-format=absolute --git-common-dir) ||
       die "cannot find the repository of $run_dir/worktree"
-    changes=$(git -C "$run_dir/worktree" status --short 2>&1) || die "git status failed: $changes"
-    commits=$(git -C "$run_dir/worktree" log --oneline "$(cat "$run_dir/base")..HEAD" 2>&1) ||
+    # The worktree may have been switched off its branch, so check both.
+    if git --git-dir="$git_dir" show-ref --verify --quiet "refs/heads/delegate/$id"; then
+      branch="refs/heads/delegate/$id"
+    fi
+    changes=$(git -C "$run_dir/worktree" status --porcelain --untracked-files=all 2>&1) ||
+      die "git status failed: $changes"
+    commits=$(git -C "$run_dir/worktree" log --oneline "^$base" HEAD ${branch:+"$branch"} 2>&1) ||
       die "git log failed: $commits"
     if { [ -n "$changes" ] || [ -n "$commits" ]; } && [ "$force" -eq 0 ]; then
       echo "the worktree has changes or commits:" >&2
@@ -446,10 +477,12 @@ cmd_clean() {
   block=$(cat "$run_dir/block" 2>/dev/null || true)
   if [ -n "$block" ]; then rex block close "$block" >/dev/null 2>&1 || true; fi
   if [ -n "$git_dir" ]; then
-    git --git-dir="$git_dir" worktree remove --force "$run_dir/worktree" ||
+    git --git-dir="$git_dir" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$run_dir/worktree" ||
       die "could not remove $run_dir/worktree; nothing deleted"
-    git --git-dir="$git_dir" branch -D "delegate/$(basename "$run_dir")" ||
-      die "could not delete branch delegate/$(basename "$run_dir"); $run_dir kept"
+    if [ -n "$branch" ]; then
+      git --git-dir="$git_dir" branch -D "delegate/$id" ||
+        die "could not delete branch delegate/$id; $run_dir kept"
+    fi
   fi
   rm -rf "$run_dir"
 }
