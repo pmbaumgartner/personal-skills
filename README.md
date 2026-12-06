@@ -3,6 +3,32 @@
 Custom agent skills, with local activation managed by symlinks.
 This repository continues the history of `kata-workflow`.
 
+## Skills
+
+- `bend-contract-check`: sketch a check of one behavior in existing code against a small Bend
+  model; the code and the model run on the same events, and each difference becomes a short replay.
+- `complexity-diff-review`: how a commit, pull request or branch changed per-function complexity.
+- `context-file-audit`: review `CLAUDE.md`, `AGENTS.md` and similar files and propose a leaner version.
+- `evidence-based-design-review`: structural simplifications backed by SCC history and graph evidence.
+- `fresh-eyes`: the one or two things a project isn't thinking about that would make it much
+  easier to build or much better to use.
+- `grug-consult`: Grug-style advice on unnecessary complexity and the simplest adequate solution.
+- `kata-workflow`: issue management with Kata, as epics of agent work between decision and review gates.
+- `mine-lint-candidates`: find review findings that recur across agent sessions and turn the
+  mechanical ones into lint rules.
+- `mutmut-audit`: find Python test gaps with bounded mutation runs and survivor triage.
+- `pragmatic-gamedev-review`: review game and engine code for overengineering, runtime cost,
+  iteration speed and debuggability.
+- `rex-delegate`: hand a self-contained task to another agent in a background Rex tab, then
+  collect its result.
+- `term-alignment`: find unclear or competing project terms and apply the names you choose.
+- `test-audit-lite`: quickly find tests that cost more than they protect.
+- `test-rederivation`: re-derive what the tests should be without seeing them, then compare.
+- `tncqr2`: thermo-nuclear code-quality review with evidence checks and findings picked by ID.
+- `what-if-it-were-easy`: find the simplest sound path to the intended outcome.
+
+The rest are synced from upstream (see [External skills](#external-skills)).
+
 ## Local setup
 
 Clone this repository wherever you keep projects, then:
@@ -104,17 +130,18 @@ records source commits and generated-file hashes. Review and commit the resultin
 changes; `skills update` still only pulls this repository and does not sync upstreams.
 
 Sync refuses to overwrite local edits or conflicting files. Review those changes
-before using `--force`, which replaces them with upstream content. Removed upstream
-prompts have their unchanged generated files removed; unrelated files, including
-existing `agents/openai.yaml` settings, are left alone. Changes to managed
-`SKILL.md` invocation flags count as local edits too.
+before using `--force`, which replaces them with upstream content, or deletes them
+if upstream no longer generates them. Removed upstream prompts have their unchanged
+generated files removed; unrelated files are left alone. Upstream-provided
+`agents/openai.yaml` files are managed too, so changes to them, like changes to
+managed `SKILL.md` invocation flags, count as local edits.
 
 Sync does not enable skills or change active skill links. Use `skills enable <name>`
 after syncing. Skills installed outside this checkout are untouched.
 
 ## Lint rules
 
-`lints/` holds shared ast-grep rules for problems that code reviews keep finding. So far they cover API design, untyped data and test value, but those families aren't exhaustive.
+`lints/` holds shared ast-grep rules for problems that code reviews keep finding. So far they cover API design, untyped data, dense expressions and test value, but those families aren't exhaustive.
 See `lints/README.md` for running them in other repositories; each rule's YAML file documents the rule.
 
 ## Verification
