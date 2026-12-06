@@ -16,6 +16,7 @@ usage() {
 usage: rex-delegate run [--here] [--close] [--cwd DIR] [--title TEXT]
                         [--model MODEL] [--effort LEVEL] AGENT PROMPT_FILE|-
        rex-delegate wait [--for DURATION] RUN_DIR
+       rex-delegate clean [--force] RUN_DIR
        rex-delegate defaults [--cwd DIR] [AGENT...]
 AGENT is claude, codex, or pi.
 EOF
@@ -150,7 +151,7 @@ rollback() {
 }
 
 cmd_run() {
-  local here=0 close=0 cwd=$PWD prompt workdir rel="" tool out model="" effort="" d block
+  local here=0 close=0 cwd=$PWD prompt workdir rel="" tool out model="" effort="" d block scope
   while [ $# -gt 0 ]; do
     case $1 in
       --here) here=1; shift ;;
@@ -210,12 +211,18 @@ cmd_run() {
   fi
   title=$(printf '%s' "$title" | jq -Rrs 'if length > 48 then .[:47] + "…" elif . == "" then "task" else . end')
 
+  if [ "$here" -eq 1 ]; then
+    scope="You are in the caller's own checkout, $workdir. Do not
+change files there unless the task asks for changes."
+  else
+    scope="Make your changes only in $workdir and leave them
+uncommitted."
+  fi
   cat >>"$run_dir/prompt.md" <<EOF
 
 ---
 You are running non-interactively, delegated by another coding agent. Nobody can
-answer questions, so make reasonable assumptions and state them. Work only in
-$workdir and leave your changes uncommitted.
+answer questions, so make reasonable assumptions and state them. $scope
 
 Your final message goes back to the delegating agent and uses up its context, so
 keep it under 200 words: the outcome, the files you changed, and anything left
@@ -238,8 +245,8 @@ EOF
     die "Rex did not confirm the tab started. If no tab opened, remove $run_dir$([ -z "$top" ] || echo " and run: git -C '$top' worktree remove --force '$run_dir/worktree'; git -C '$top' branch -D 'delegate/$id'")"
   # The tab records its own block too, in case Rex's reply lacks it.
   if block=$(printf '%s\n' "$out" | jq -er '.block_ids[0]'); then
-    printf '%s\n' "$block" >"$run_dir/block.tmp"
-    mv -f "$run_dir/block.tmp" "$run_dir/block"
+    printf '%s\n' "$block" >"$run_dir/block.tmp.$$"
+    mv -f "$run_dir/block.tmp.$$" "$run_dir/block"
   else
     echo "rex-delegate: Rex's reply named no block; the tab will record it when it starts" >&2
   fi
@@ -338,8 +345,8 @@ cmd_exec() {
   trap 'stop 143' TERM
   trap 'stop 129' HUP
   # REX_BLOCK here is this tab's own block.
-  printf '%s\n' "$REX_BLOCK" >"$run_dir/block.tmp"
-  mv -f "$run_dir/block.tmp" "$run_dir/block"
+  printf '%s\n' "$REX_BLOCK" >"$run_dir/block.tmp.$$"
+  mv -f "$run_dir/block.tmp.$$" "$run_dir/block"
   report_status working "$title"
   cd -- "$workdir"
   echo "rex-delegate: $agent in $workdir ($(cat "$run_dir/settings"))"
@@ -395,10 +402,16 @@ cmd_wait() {
   cat "$run_dir/settings"
   echo "workdir: $workdir"
   if [ -d "$run_dir/worktree" ]; then
-    git -C "$run_dir/worktree" status --short >"$run_dir/changes" 2>/dev/null || true
     echo "changes:"
-    show "$changes_lines" "$run_dir/changes"
-    git -C "$run_dir/worktree" log --oneline "$(cat "$run_dir/base")..HEAD" >"$run_dir/commits" 2>/dev/null || true
+    if git -C "$run_dir/worktree" status --short >"$run_dir/changes" 2>/dev/null; then
+      show "$changes_lines" "$run_dir/changes"
+    else
+      echo "(git status failed)"
+    fi
+    if ! git -C "$run_dir/worktree" log --oneline "$(cat "$run_dir/base")..HEAD" >"$run_dir/commits" 2>/dev/null; then
+      echo "(git log failed)"
+      : >"$run_dir/commits"
+    fi
     if [ -s "$run_dir/commits" ]; then
       echo "commits:"
       show "$changes_lines" "$run_dir/commits"
@@ -406,12 +419,45 @@ cmd_wait() {
   fi
   if [ -f "$run_dir/report.md" ]; then echo "report: $run_dir/report.md"; fi
   echo "---"
-  if [ -f "$run_dir/result.md" ]; then show "$result_lines" "$run_dir/result.md"; fi
+  if [ -f "$run_dir/result.md" ]; then show "$result_lines" "$run_dir/result.md"; else echo "(no result.md)"; fi
+}
+
+cmd_clean() {
+  local force=0 run_dir block git_dir="" changes commits
+  if [ "${1:-}" = --force ]; then force=1; shift; fi
+  [ $# -eq 1 ] || usage
+  run_dir=${1%/}
+  [ -f "$run_dir/exit" ] || die "no exit status recorded; the run may still be going: $run_dir"
+  if [ -d "$run_dir/worktree" ]; then
+    # The original repository's git directory, for removing the worktree.
+    git_dir=$(git -C "$run_dir/worktree" rev-parse --path-format=absolute --git-common-dir) ||
+      die "cannot find the repository of $run_dir/worktree"
+    changes=$(git -C "$run_dir/worktree" status --short 2>&1) || die "git status failed: $changes"
+    commits=$(git -C "$run_dir/worktree" log --oneline "$(cat "$run_dir/base")..HEAD" 2>&1) ||
+      die "git log failed: $commits"
+    if { [ -n "$changes" ] || [ -n "$commits" ]; } && [ "$force" -eq 0 ]; then
+      echo "the worktree has changes or commits:" >&2
+      [ -z "$changes" ] || printf '%s\n' "$changes" >&2
+      [ -z "$commits" ] || printf '%s\n' "$commits" >&2
+      die "not cleaning; --force discards them"
+    fi
+  fi
+  # A tab that is already closed, as with --close, is not an error.
+  block=$(cat "$run_dir/block" 2>/dev/null || true)
+  if [ -n "$block" ]; then rex block close "$block" >/dev/null 2>&1 || true; fi
+  if [ -n "$git_dir" ]; then
+    git --git-dir="$git_dir" worktree remove --force "$run_dir/worktree" ||
+      die "could not remove $run_dir/worktree; nothing deleted"
+    git --git-dir="$git_dir" branch -D "delegate/$(basename "$run_dir")" ||
+      die "could not delete branch delegate/$(basename "$run_dir"); $run_dir kept"
+  fi
+  rm -rf "$run_dir"
 }
 
 case ${1:-} in
   run) shift; cmd_run "$@" ;;
   wait) shift; cmd_wait "$@" ;;
+  clean) shift; cmd_clean "$@" ;;
   defaults) shift; cmd_defaults "$@" ;;
   __exec) shift; cmd_exec "$@" ;;
   *) usage ;;

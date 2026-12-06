@@ -8,40 +8,48 @@ disable-model-invocation: true
 
 Run another coding agent on a task without leaving this session. Each run gets a
 background Rex tab named "↳ agent: task", placed just after the caller's tab
-with its other delegates, which shows the run as working, done, or failed. It gets its own git worktree by default, and a short
-result you read when it finishes.
+with its other delegates, which shows the run as working, done, or failed. It
+gets its own git worktree by default, and a short result you read when it
+finishes.
 
 Requires a Rex terminal (`REX_BLOCK` set), `git`, `jq`, and the agent on `PATH`.
-The script is `scripts/rex-delegate` in this skill's directory.
+Run the script by its absolute path in this skill's directory; the examples
+write that as `$SKILL_DIR/scripts/rex-delegate`.
 
 ## Run
 
 1. Write the task to a prompt file. The delegate starts with none of your
    context, so state the goal, the relevant files, constraints, and what "done"
-   looks like. The script appends instructions to work non-interactively, leave
-   changes uncommitted, and keep the final message short.
+   looks like. A worktree run does not see uncommitted changes; see
+   [Worktrees](#worktrees). The script appends instructions to work
+   non-interactively, leave changes uncommitted, and keep the final message
+   short.
 2. Choose the model and effort. AGENT is `claude`, `codex`, or `pi`; use the
-   one the user names. Unless the user already said which model or effort to
-   use, look up what each agent would use:
+   one the user names. For whichever of model and effort the user has not
+   chosen, look up what each agent would use:
 
    ```sh
-   scripts/rex-delegate defaults [--cwd DIR] [AGENT...]
+   "$SKILL_DIR/scripts/rex-delegate" defaults [--cwd DIR] [AGENT...]
    ```
 
    It prints each agent's default model and effort from its settings files, or
    `unset` when the agent picks its own. Tell the user and ask whether to keep
-   those or pass others. Effort levels are `low`, `medium`, `high`, `xhigh`,
-   and `max` for claude; `off`, `minimal`, `low`, `medium`, `high`, `xhigh`,
-   and `max` for pi; and whatever the model supports for codex, such as `low`,
-   `medium`, `high`, and `xhigh`.
+   those or pass others: a default can be slower or costlier than the task
+   needs. Effort levels are `low`, `medium`, `high`, `xhigh`, and `max` for
+   claude; `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max` for
+   pi; and whatever the model supports for codex, such as `low`, `medium`,
+   `high`, and `xhigh`.
 3. Start it.
 
    ```sh
-   run_dir=$(scripts/rex-delegate run [--cwd DIR] [--here] [--close] [--title TEXT] \
-     [--model MODEL] [--effort LEVEL] AGENT PROMPT_FILE)
+   "$SKILL_DIR/scripts/rex-delegate" run [--cwd DIR] [--here] [--close] \
+     [--title TEXT] [--model MODEL] [--effort LEVEL] AGENT PROMPT_FILE
    ```
 
-   Pass `-` as PROMPT_FILE to read the prompt from standard input.
+   It prints the run directory and returns immediately. Shell variables may not
+   last from one command to the next, so keep that path and pass it literally;
+   `$run_dir` below stands for it. Pass `-` as PROMPT_FILE to read the prompt
+   from standard input. Start several runs to have agents work in parallel.
 
    `--model` and `--effort` go to the agent as its own flags; without them it
    uses its defaults. Pi takes `provider/model` or a model pattern.
@@ -49,23 +57,22 @@ The script is `scripts/rex-delegate` in this skill's directory.
    `--title` names the tab, as in "codex: TITLE"; without it, the prompt's first
    line is used. Give a few words that tell runs apart. `--close` closes the tab
    when the agent succeeds; a failed or interrupted run stays open to inspect.
-   Use it when the user asks for tabs to close or you start many runs. The command prints the
-   run directory and returns immediately. Start several runs to have agents
-   work in parallel.
+   Use it when the user asks for tabs to close or you start many runs.
 4. Collect the result:
 
    ```sh
-   scripts/rex-delegate wait [--for 10m] "$run_dir"
+   "$SKILL_DIR/scripts/rex-delegate" wait --for 5m "$run_dir"
    ```
 
-   It prints the agent, its exit status, the model and effort, the working
-   directory, the changed files and any commits (worktree runs only), and the
-   agent's final message. It exits 0 once it has a result, whatever the
-   agent's status; read that from the `exit:` line. Exit 124 means it is still
-   running; call `wait` again. Any other exit means `wait` itself failed, and
-   it prints why. Interrupted runs stop the agent and everything it started,
-   and report the signal as their status: 130 for Ctrl-C, 129 when the tab was
-   closed, 143 for SIGTERM.
+   Keep `--for` shorter than your shell tool's timeout; without it, `wait`
+   blocks until the run ends. Exit 124 means it is still running; call `wait`
+   again. Once it has a result it exits 0, whatever the agent's status, and
+   prints the agent, its status on the `exit:` line, the model and effort, the
+   working directory, the changed files and any commits (worktree runs only),
+   and the agent's final message. Any other exit means `wait` itself failed,
+   and it prints why. Interrupted runs stop the agent and everything it
+   started, and report the signal as their status: 130 for Ctrl-C, 129 when
+   the tab was closed, 143 for SIGTERM.
 
 ## Keep delegate output out of your context
 
@@ -83,10 +90,13 @@ A delegate's transcript stays in its tab. Read only what `wait` prints:
 
 By default the delegate works in a new worktree at `$run_dir/worktree` on branch
 `delegate/<id>`, created from `HEAD`. Uncommitted changes in the caller's
-checkout are not included; commit them first or describe them in the prompt.
+checkout, including untracked files, are not included. Describe them in the
+prompt, or ask the user before committing them.
 
-Pass `--here` for read-only tasks, such as reviews or questions, or outside a git
-repository. The delegate then runs in the directory itself.
+Pass `--here` to run in the directory itself, for reviews, questions, or work
+outside a git repository. The delegate keeps its usual write access to that
+checkout. The script tells it not to change files there unless the task asks
+for changes, so say plainly in the prompt whether it should.
 
 Review a delegate's work with `git -C "$run_dir/worktree" diff` (and `status`
 for new files). Bring changes over by applying that diff or by committing in the
@@ -97,9 +107,11 @@ without the user's go-ahead.
 
 Delegates cannot ask anyone for approval:
 
-- **claude**: `--permission-mode auto`; anything that would prompt is denied.
+- **claude**: `--permission-mode auto --permission-prompts none`; anything that
+  would prompt is denied.
 - **codex**: `workspace-write` sandbox, so it writes only in its directory, the
-  run directory, and temp directories, and has no network.
+  run directory, and temp directories, and has no network, unless the user's
+  Codex config says otherwise.
 - **pi**: no permission system; it can run any command.
 
 ## Clean up
@@ -109,11 +121,10 @@ Each run keeps its state in `${XDG_STATE_HOME:-~/.local/state}/rex-delegate/<id>
 `worktree/` unless it ran with `--here`. When the user is done with a run:
 
 ```sh
-rex block close "$(cat "$run_dir/block")"
-# Worktree runs only; this discards the delegate's changes:
-git -C "$run_dir/worktree" worktree remove --force .
-git branch -D "delegate/$(basename "$run_dir")"   # in the original repository
-rm -rf "$run_dir"
+"$SKILL_DIR/scripts/rex-delegate" clean [--force] "$run_dir"
 ```
 
-Ask before removing a worktree that has changes nobody has reviewed.
+It closes the run's tab, removes its worktree and `delegate/<id>` branch, and
+deletes the run directory. It refuses a run that has not finished, and a
+worktree with changes or commits unless you pass `--force`, which discards
+them. Ask the user before discarding work nobody has reviewed or brought over.
