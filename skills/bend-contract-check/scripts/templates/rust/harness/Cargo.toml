@@ -1,0 +1,17 @@
+# Harness for the {{title}} contract. Copy the repo's Cargo.lock next to this file (same
+# dependency versions), then build from the contract folder:
+#   cargo build --release --offline --manifest-path harness/Cargo.toml
+[package]
+name = "harness"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# TODO: the crate under test, for example (the repo root is three folders up):
+# fare_cap = { path = "../../.." }
+
+# An empty workspace, so this crate never joins the repo's own workspace.
+[workspace]

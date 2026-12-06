@@ -1,0 +1,209 @@
+---
+name: bend-contract-check
+description: Sketch a quick check of one behavior in an existing codebase (a function, component, submodule, feature or program) against a small independent Bend model. The runner drives the real code and the compiled model through the same events, compares them after every event on many traces, and reduces each disagreement to a short JSON replay. Proving the model's laws with the BendTT kernel and keeping the check in CI are optional later steps. The code under test can be in any language and is not changed. Use when the user wants to check a rule, state machine, ordering, precedence, time or boundary logic, or a reported bug against an independent model; asks for model checking, differential testing or formal verification of specific logic; or mentions Bend, BendTT or contractcheck. Not for ordinary unit tests or general code review.
+metadata:
+  version: "0.7.0"
+  bend-version: "2.0.40"
+  lean-version: "4.34.0"
+disable-model-invocation: true
+---
+
+# Bend contract check
+
+A sketchpad for checking one behavior of existing code against an independent model. Write
+what the behavior should be as a small Bend model. The runner drives the real code and the
+compiled model through the same events, compares them after every event, and shrinks each
+disagreement to a short JSON replay. The codebase is not changed or ported.
+
+Three steps, each useful on its own:
+
+1. **Sketch** (the default): claim, model, cases, `check`. Needs Node and Bend.
+2. **Prove** (optional): laws about the model, checked by the BendTT kernel.
+3. **Keep** (optional): deliberate faults, a fuller `CONTRACT.md`, the runner in the repo, CI.
+
+Do the Sketch and report. Then offer Prove or Keep if the result calls for it (a subtle rule
+that others will rely on, a check worth running on every change), but do them only when the
+user wants them.
+
+`<skill>` below means the folder that holds this file. The runner is one file,
+`<skill>/scripts/contractcheck.mjs` (Node 18+ or Bun, no packages), written `cc` below:
+`cc check ...` means `node <skill>/scripts/contractcheck.mjs check ...`, or
+`node contracts/contractcheck.mjs check ...` once Keep has copied it into the repo.
+
+## Say what the result is
+
+Every report keeps these apart, so a reader can see what is proof and what is not:
+
+- **Checked by execution:** the real code and the model agree after every event of the cases
+  that ran. Strong evidence, not proof.
+- **Proven:** the laws in `LAWS.bend` hold for the model (kernel verdict). Only after Prove.
+- **Not covered:** the bridge's encoding choices, the harness, and inputs no case produces.
+
+## Setup
+
+Run `cc doctor`. It reports which steps can run here. The Sketch needs Node 18+ (or Bun),
+Bend 2.0.40, and the application's own runtime when the code is not JavaScript. Prove also
+needs the BendTT kernel, which Bend builds once with Lean v4.34.0.
+
+If Bend or the kernel is missing, tell the user and point to `references/install.md` (local
+install, telemetry off). Without Bend you can still write the claim, the model source, the
+harness and the cases, but you cannot compile or check. Do not hand-write `model.mjs`. A
+hand-written JavaScript reference is a plain differential test: offer it only by that name.
+
+If a command fails in a way that looks like a tool problem, run the self-test:
+`node --test <skill>/tests/contractcheck.test.mjs` (about 10 s; it also runs the complete
+transit example in `<skill>/examples/transit/`, so it needs `python3`).
+
+## Sketch
+
+### 1. Pick the behavior
+
+Pick one behavior that a user or caller can see, with an entry point that a harness can drive.
+The code can be a function, a class, a submodule, a feature that spans modules, or a program
+run as a command. Model one observable behavior of it, not all of it. If the user named only an
+area ("the billing code"), propose one to three candidates with a one-sentence claim each and
+let them choose. `references/slices.md` has examples and how to find the entry point.
+
+### 2. Scaffold and write the claim
+
+```sh
+cc init --repo <repo> --name <snake_name> --lang python|js|rust|command
+```
+
+`init` creates `<repo>/contracts/<name>/` with `CONTRACT.md`, `contract.mjs` and `model/`, plus a
+harness for the language of the code under test (`js` drives it in-process with `make()`;
+`command` is any other language). It never touches application code or existing files.
+
+Write the claim in `CONTRACT.md`: a few sentences on what should happen. For the user's own
+code, they decide what is right. If the rule belongs to someone else and is unclear, ask
+before you model: a model of the wrong rule proves nothing.
+
+### 3. Write the model and compile it
+
+Read `references/bend-modeling.md` and the checked example
+`examples/transit/contracts/mbta_boarding/model/Board.bend`.
+
+- A model copied from the code repeats its mistakes. Take input and output shapes from public
+  signatures and exports only (grep the `pub`, `export` or `def` lines, with a few lines of
+  context for struct fields: `rg -A8 'pub struct|pub enum'`). List the claim's open
+  questions in `CONTRACT.md` before you read the decision logic, and record there whether you
+  read the implementation before modeling.
+- Make the state a pure function of the event history (a fold), so the bridge can ask the
+  model about any prefix.
+- Keep it small: Nat, Bool, lists and your own `is Data` types. Encode text IDs as Nat in the
+  bridge. Prefix your own type names: Base already uses `Event`, `Wait`, `Some` and more.
+- Values that the application computes never enter the model. Fixed inputs (a config, a
+  timetable, an epoch origin) come from fixtures or the claim.
+
+```sh
+cc compile contracts/<name>/model    # bend Model.bend -o model.mjs; no kernel needed
+```
+
+### 4. Write the bridge and drive the real code
+
+- `model/bridge.mjs` is transport only: it copies raw event fields into model data and asks
+  the model about each observable row. List each encoding choice it makes under "Not covered"
+  in `CONTRACT.md`.
+- The harness (or `make()`) drives the real code through its entry point and reports the rows.
+  It contains no checking logic. `references/adapter-api.md` section 4 has recipes for
+  TypeScript, clocks and timers, Python, Rust, values built from all events so far, and fixed
+  inputs that both sides need.
+- Both must accept any subsequence of a case: reducing a failure deletes events.
+- The `python` and `rust` templates ship a `.gitignore` for their build output.
+
+### 5. Write the cases
+
+Write `cases()` in `contract.mjs`. Cases are lists of JSON events, whatever the application's
+language. Start with a recorded incident or the edge cases the claim names (empty input, ties,
+the boundary itself), and add seeded random sequences from the `rng` that the runner passes in.
+When order matters, add every pair of a few representative events, in both orders. The runner
+compares every prefix, so a wrong answer in the middle of a sequence fails too.
+
+### 6. Check and triage
+
+```sh
+cd <repo>
+cc check --contract contracts/<name> --outdir contracts/<name>/replays/open
+```
+
+Exit 0 = agreement, 1 = a behavioral difference, 2 = a setup, contract or tool error. `check`
+runs every case and reports each distinct difference once (same field and values; up to 10),
+with how many traces show it. It reduces the first case of each and writes its replay to
+`--outdir` as `<case>.json` (rename one after the bug to keep it). `model` is the Bend
+model's answer, `code` the application's, and `<missing>` means that side has no such row or
+field.
+
+Before you trust a PASS, make sure the check can fail. Change one rule in a copy of the model
+and run the check against it (Bend only, no kernel; the real `model.mjs` is put back):
+
+```sh
+cc check --contract contracts/<name> --model-mutant "Nat.is_gt(t, s)" "Nat.is_ge(t, s)"
+```
+
+`CAUGHT` is the good result. `MISSED` means no case reaches that rule: add cases or rows. Aim
+one mutant at each rule in the claim. If no mutant can reach a rule, report that rule and say
+why (for example, no row shows a difference). The text you replace must occur exactly once in
+the model; `references/adapter-api.md` section 8 shows how to include a neighboring line, and
+what `INVALID` means.
+
+For each failure, open the replay and decide which side is wrong, with evidence:
+
+- **The application:** the claim supports the model. Report it with the replay. Do not fix
+  application code unless the user asked.
+- **The model or the claim:** fix the model when a more specific written source supports the
+  code's reading (not because the code is the code). Cite that source, keep the replay,
+  record it under "Open questions" if the owner should confirm, and say so in the report.
+- **Unclear:** the claim does not decide it. Ask; if you cannot, pick the reading the sources
+  support best and record the question, your reading and the replay under "Open questions".
+- **The harness or bridge:** fix it and say so.
+- **Input outside the claim:** narrow the case generator and add the input to "Out of scope".
+
+Never change the model only to make a check pass: that turns a found bug into a hidden one. A `<raised>` row means the application raised
+an exception at that step (`references/adapter-api.md` section 3).
+
+### 7. Report
+
+Copy numbers from the output.
+
+```markdown
+## Contract check: <title>
+Verdict: PASS | FAIL (application) | FAIL (model or claim) | BLOCKED (<what is missing>)
+Claim: <one sentence>
+
+- Checked by execution: <the PASS or FAIL line, verbatim>.
+- Can fail (model mutants):
+  - <rule>: <old> -> <new>: CAUGHT | MISSED
+  - Rules no mutant can reach: none | <rule>, because <why>
+- Failures: none | <replay path>: <row>.<field>, model <x>, code <y>; wrong side: <which>,
+  because <evidence>; <open | fixed in the model, claim changed because <source>>.
+- Open questions: none | <question, the reading picked, replay>.
+- Not covered: <bridge choices>; out of scope: <items>.
+- Proven: nothing (Sketch) | <n> laws, mutants killed <k>/<k> (Prove).
+- Next: <Prove or Keep, and why; or nothing>.
+- Files added: <list>. Application files changed: none.
+```
+
+## Prove (optional)
+
+For a rule that is subtle or that others will rely on: write laws about the model and check
+them with the BendTT kernel (`cc init ... --prove`, then `cc verify-model`). Needs the kernel
+(`cc doctor` says `can prove laws: yes`). Steps: `references/prove-and-keep.md`.
+
+## Keep (optional)
+
+When the sketch should stay as a regression check: deliberate faults, replays as regression
+tests, and the runner in the repo for CI (`cc init ... --lang <lang> --keep`). Steps:
+`references/prove-and-keep.md`.
+
+## Reference files
+
+- `references/slices.md`: picking a behavior, finding the entry point, choosing rows. Step 1.
+- `references/bend-modeling.md`: the Bend subset for models; laws and proofs for Prove; the JS
+  boundary. Step 3 and Prove.
+- `references/prove-and-keep.md`: the Prove and Keep steps.
+- `references/adapter-api.md`: `contract.mjs` exports, the harness protocol, replay files,
+  commands and exit codes. Steps 4 to 6 and Keep.
+- `references/install.md`: installing Bend and the kernel locally, with telemetry off. When
+  `cc doctor` reports something missing.
+- `examples/transit/`: a complete example that went through all three steps: a Python app in
+  `app/`, and everything for the check in `contracts/mbta_boarding/`.

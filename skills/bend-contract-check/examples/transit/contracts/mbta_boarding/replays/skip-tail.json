@@ -1,0 +1,45 @@
+{
+  "contract": "mbta-boarding-status-v1",
+  "case": "one-visit-skipped",
+  "variant": "skip-tail",
+  "seed": 19,
+  "generated": 64,
+  "events": [
+    {
+      "header": {
+        "timestamp": 1796567034,
+        "gtfs_realtime_version": "2.0",
+        "incrementality": "FULL_DATASET"
+      },
+      "entity": [
+        {
+          "id": "78068372",
+          "trip_update": {
+            "timestamp": 1796567027,
+            "stop_time_update": [
+              {
+                "stop_sequence": 42,
+                "stop_id": "5670",
+                "schedule_relationship": "SKIPPED"
+              }
+            ],
+            "trip": {
+              "start_time": "18:16:00",
+              "trip_id": "78068372",
+              "route_id": "112",
+              "direction_id": 1,
+              "start_date": "20261206"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "difference": {
+    "step": 1,
+    "key": "20261206/78068372/43",
+    "field": "status",
+    "model": "listed",
+    "code": "skipped"
+  }
+}

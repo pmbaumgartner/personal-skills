@@ -1,0 +1,6 @@
+interface:
+  display_name: "Bend contract check"
+  short_description: "Check one behavior of existing code against a small Bend model"
+  default_prompt: "Use $bend-contract-check to check one behavior in this codebase against a small independent Bend model: write the claim and the model, drive the real code and the model through the same events, and report where they differ."
+policy:
+  allow_implicit_invocation: false

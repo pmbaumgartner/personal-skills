@@ -1,0 +1,15 @@
+{
+  "contract": "mbta-boarding-status-v1",
+  "case": "captured",
+  "variant": "midnight",
+  "seed": 19,
+  "generated": 64,
+  "events": [],
+  "difference": {
+    "step": 0,
+    "key": "20261129/78878129/80",
+    "field": "scheduled_epoch",
+    "model": 1796015220,
+    "code": 1795928820
+  }
+}

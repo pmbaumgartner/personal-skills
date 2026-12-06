@@ -1,0 +1,47 @@
+{
+  "contract": "mbta-boarding-status-v1",
+  "case": "late-delivery",
+  "variant": "stale",
+  "seed": 19,
+  "generated": 64,
+  "events": [
+    {
+      "header": {
+        "timestamp": 1796567035,
+        "gtfs_realtime_version": "2.0",
+        "incrementality": "FULL_DATASET"
+      },
+      "entity": [
+        {
+          "id": "78878322",
+          "trip_update": {
+            "stop_time_update": [],
+            "trip": {
+              "start_time": "09:09:00",
+              "trip_id": "78878322",
+              "route_id": "Blue",
+              "direction_id": 0,
+              "start_date": "20261206",
+              "schedule_relationship": "CANCELED"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "header": {
+        "timestamp": 1796567034,
+        "gtfs_realtime_version": "2.0",
+        "incrementality": "FULL_DATASET"
+      },
+      "entity": []
+    }
+  ],
+  "difference": {
+    "step": 2,
+    "key": "20261206/78878322/1",
+    "field": "status",
+    "model": "cancelled",
+    "code": "listed"
+  }
+}
