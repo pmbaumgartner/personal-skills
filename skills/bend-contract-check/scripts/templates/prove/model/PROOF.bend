@@ -9,4 +9,4 @@ import ./LAWS.bend as Laws
 #   %Equal.sym(Bool, expr, False{}, hyp) : {goal with _ for expr}
 #                                         rewrite with a hypothesis, then {==}
 #
-# Check with: node contractcheck.mjs verify-model <this folder>
+# Check with: node contractcheck.mjs verify-model --contract <contract folder>

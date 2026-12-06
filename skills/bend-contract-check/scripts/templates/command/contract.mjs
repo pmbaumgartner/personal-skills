@@ -1,28 +1,29 @@
 // Contract: {{title}}. Wiring, cases and shrinking.
-// Subject: code under test in any language, behind a small harness program (JSON lines).
-// Reference: the Bend model, called in-process through model/bridge.mjs.
+// Code: code under test in any language, behind a small harness program (JSON lines).
+// Model: the Bend model (model/model.mjs), called in-process through model/bridge.mjs.
 // Run: node <runner>/contractcheck.mjs check --contract <this folder>
 //
-// Harness protocol. The harness reads one JSON line per request from stdin:
+// Harness protocol. The harness reads one JSON line per request from stdin and writes one
+// JSON line per reply to stdout:
+//   {"variants": true}
+//     -> {"ok": ["correct", ...]}   every variant it implements: "correct" (the real code)
+//                                   and one name per deliberate fault. Sent once, at start.
 //   {"variant": "correct", "traces": [[event, ...], ...]}
-// For each trace it builds a fresh instance of the code under test, records the observation
-// before the first event and after each event, and writes one JSON line to stdout:
-//   {"ok": [[observation, ...], ...]}   or   {"error": "message"}
-// One observation is {"rowKey": {"field": value}}. If applying an event throws, add the row
-// {"<raised>": {"exception": "<ErrorTypeName>"}} to that step and go on with the next event.
-// Write debug output to stderr only. See the skill's Python harness template for a complete
-// example (about 40 lines). Faults are variants that the harness implements.
+//     -> {"ok": [[observation, ...], ...]}
+// Either request may get {"error": "message"} instead. For each trace the harness builds a
+// fresh instance of the code under test and records the observation before the first event
+// and after each event. One observation is {"rowKey": {"field": value}}. If applying an event
+// throws, add the row {"<raised>": {"exception": "<ErrorTypeName>"}} to that step and go on
+// with the next event. Write debug output to stderr only. See the skill's Python harness
+// template for a complete example (about 60 lines).
 
 export const name = '{{contract_id}}';
 
-// "correct" is the real code. Add the name of each fault that the harness implements.
-export const variants = ['correct'];
-
-export const subject = {
+export const code = {
   command: ['TODO', 'harness'], // for example ['go', 'run', './harness'] or ['npx', 'tsx', 'harness.ts']
   cwd: '.',                     // relative to this folder
   env: {},
-  timeout: 60,                  // seconds per request
+  timeoutSeconds: 60,           // per request
 };
 
 // Fixed inputs that the model needs (a config, a schedule). Take them from fixtures or the
@@ -31,24 +32,32 @@ export const subject = {
 // the harness both read, so they are written once.
 const context = {};
 
-export async function reference(traces) {
+// The model side: one observation list per trace, from the compiled Bend model.
+export async function model(traces) {
   const {evaluate} = await import('./model/bridge.mjs'); // loaded on first use
   return evaluate(context, traces);
 }
 
-export function cases({seed, generated, rng}) {
+// [name, events] pairs. Names must stay unique after replay-file sanitization
+// (runs of characters other than letters, digits, "_", "." and "-" become "-").
+export function cases({seed, random, rng}) {
   const named = {
-    // TODO: first a recorded or reported incident, then edge cases from the specification.
+    // TODO: first a recorded or reported incident, then edge cases from the specification:
+    // 'incident-1234': [event, event],
+    // 'empty': [],
   };
   const out = Object.entries(named);
-  for (let i = 0; i < generated; i++) {
-    // TODO: out.push([`generated-${i}`, [valid events built with rng.int(lo, hi) and rng.pick(list)]]);
+  // TODO: every pair (or triple) of a few representative events, in each order.
+  for (let i = 0; i < random; i++) {
+    // TODO: out.push([`random-${i}`, [valid events built with rng.int(lo, hi) and rng.pick(list)]]);
   }
   return out;
 }
 
-export function* smaller(event) {}
+// Optional. Yield strictly smaller events that are still valid inputs. Used to reduce failures.
+export function* shrink(event) {}
 
-export function describe(key) {
-  return `row ${key}`;
+// Optional. Readable text for a row key in failure output.
+export function describeRow(rowKey) {
+  return `row ${rowKey}`;
 }

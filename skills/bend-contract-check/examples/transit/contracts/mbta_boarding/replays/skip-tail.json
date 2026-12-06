@@ -3,7 +3,7 @@
   "case": "one-visit-skipped",
   "variant": "skip-tail",
   "seed": 19,
-  "generated": 64,
+  "random": 64,
   "events": [
     {
       "header": {

@@ -91,10 +91,10 @@ None open. The same-timestamp rule above was a local decision, recorded as such.
 ## Results
 
 - Kernel: `ALL PROOFS CHECK` for 14 laws (Bend 2.0.40, kernel built with Lean 4.34.0);
-  `board.mjs` matched a fresh compile. Model mutant: allowing equal timestamps broke the proof.
-- Check: `PASS mbta-boarding-status-v1, correct: 118 traces, 536 observed states, 7504 row comparisons (seed 19, generated 64)`;
-  with seed 127 and 250 generated: 304 traces, 23520 row comparisons. The 54 fixed cases give
-  2226 row comparisons. (The original Python runner reported 7630 and 23170: its generated
+  `model.mjs` matched a fresh compile. Law mutant (allow equal timestamps): CAUGHT, a law fails on it.
+- Check: `PASS mbta-boarding-status-v1, correct: 118 traces, 536 observed states, 7504 row comparisons (seed 19, random 64)`;
+  with seed 127 and 250 random: 304 traces, 23520 row comparisons. The 54 fixed cases give
+  2226 row comparisons. (The original Python runner reported 7630 and 23170: its random
   cases came from Python's random module. The fixed cases and all fault replays are the same.)
 - Faults: `sticky`, `stale`, `date-alias`, `skip-tail`, `midnight` all CAUGHT; each reduced
   replay passes on `correct`.

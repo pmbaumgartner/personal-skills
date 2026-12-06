@@ -1,6 +1,6 @@
 // MBTA boarding-status contract: wiring, cases and shrinking.
-// Subject: the Python board in app/transit/board.py, driven by harness.py (JSON lines).
-// Reference: the Bend model (model/board.mjs), called in-process through model/bridge.mjs.
+// Code: the Python board in app/transit/board.py, driven by harness.py (JSON lines).
+// Model: the Bend model (model/model.mjs), called in-process through model/bridge.mjs.
 // Run: node <runner>/contractcheck.mjs check --contract <this folder>
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -15,23 +15,21 @@ const ANCHORS = {'20261129': 1795928400, '20261206': 1796533200};
 
 export const name = 'mbta-boarding-status-v1';
 
-// "correct" is the real Board. The others are deliberate faults in faults.py.
-export const variants = ['correct', 'sticky', 'stale', 'date-alias', 'skip-tail', 'midnight'];
-
 // The application stays in Python. Swap the command for ['uv', 'run', 'python', 'harness.py']
-// or a virtualenv's python to use the project's own environment.
-export const subject = {
+// or a virtualenv's python to use the project's own environment. The harness reports its
+// variants: "correct" (the real Board) and the deliberate faults in faults.py.
+export const code = {
   command: ['python3', 'harness.py'],
   env: {PYTHONPATH: fileURLToPath(new URL('../../app/', import.meta.url))},
 };
 
 // The bridge only encodes raw feed fields. Python's derived results never enter it.
-export function reference(traces) {
+export function model(traces) {
   return evaluate({schedule, anchors: ANCHORS}, traces);
 }
 
 // One real capture plus ordered, delayed and conflicting deliveries built from it.
-export function cases({generated, rng}) {
+export function cases({random, rng}) {
   const actual = read('mbta-snapshot.json');
   const stamp = actual.header.timestamp;
   const frame = (t, entities) => ({header: {...actual.header, timestamp: t}, entity: entities});
@@ -56,15 +54,15 @@ export function cases({generated, rng}) {
       }
     }
   }
-  for (let i = 0; i < generated; i++) {
+  for (let i = 0; i < random; i++) {
     const length = rng.int(3, 7);
-    out.push([`generated-${i}`, Array.from({length}, () => frame(stamp + rng.int(0, 4), rng.pick(palette).entity))]);
+    out.push([`random-${i}`, Array.from({length}, () => frame(stamp + rng.int(0, 4), rng.pick(palette).entity))]);
   }
   return out;
 }
 
 // Preserve well-formed TripUpdates when reducing the data.
-export function* smaller(feed) {
+export function* shrink(feed) {
   const entities = feed.entity ?? [];
   for (let i = 0; i < entities.length; i++) {
     yield {...feed, entity: [...entities.slice(0, i), ...entities.slice(i + 1)]};
@@ -81,8 +79,8 @@ export function* smaller(feed) {
 
 const departures = schedule.service_dates.flatMap(day => schedule.departures.map(d => ({...d, day})));
 
-export function describe(key) {
-  const d = departures.find(d => `${d.day}/${d.trip_id}/${d.stop_sequence}` === key);
+export function describeRow(rowKey) {
+  const d = departures.find(d => `${d.day}/${d.trip_id}/${d.stop_sequence}` === rowKey);
   return d ? `route ${d.route}, ${d.stop_name}, service ${d.day}, trip ${d.trip_id}, stop #${d.stop_sequence}`
-           : `row ${key}`;
+           : `row ${rowKey}`;
 }

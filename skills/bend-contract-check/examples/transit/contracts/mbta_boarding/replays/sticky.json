@@ -3,7 +3,7 @@
   "case": "withdrawn",
   "variant": "sticky",
   "seed": 19,
-  "generated": 64,
+  "random": 64,
   "events": [
     {
       "header": {

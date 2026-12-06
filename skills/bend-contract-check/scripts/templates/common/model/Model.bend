@@ -7,8 +7,10 @@ import Base
 # and note in CONTRACT.md whether you read the implementation before modeling: a model copied
 # from the code repeats the code's mistakes.
 #
+# `node contractcheck.mjs compile --contract <contract folder>` compiles this file to model.mjs.
+#
 # Checked syntax to copy (accepted by Bend 2.0.40 and the BendTT kernel):
-#   <skill>/examples/transit/contracts/mbta_boarding/model/Board.bend
+#   <skill>/examples/transit/contracts/mbta_boarding/model/Model.bend
 # Types, termination, encoding and the JS boundary: <skill>/references/bend-modeling.md
 #
 # Names: Base already defines Event, Key, Text, Wait, Ready, Done, Fail, Some, None and more

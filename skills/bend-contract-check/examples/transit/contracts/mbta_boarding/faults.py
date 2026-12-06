@@ -1,4 +1,5 @@
 """Deliberate faults for evaluating the checker. Each overrides one production decision."""
+
 from transit.board import Board
 
 
@@ -27,5 +28,10 @@ class MidnightWrap(Board):
         return departure.anchor + (super().epoch(departure) - departure.anchor) % 86_400
 
 
-FAULTS = {"sticky": StickyCancellation, "stale": StaleDelivery, "date-alias": DateAlias,
-          "skip-tail": SkipTail, "midnight": MidnightWrap}
+FAULTS = {
+    "sticky": StickyCancellation,
+    "stale": StaleDelivery,
+    "date-alias": DateAlias,
+    "skip-tail": SkipTail,
+    "midnight": MidnightWrap,
+}

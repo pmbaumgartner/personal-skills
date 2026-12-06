@@ -1,7 +1,12 @@
 # Installing Bend and Lean, locally and without telemetry
 
-Read this when `cc doctor` reports that `bend` or the kernel is missing. Running existing
+Read this when `contractcheck doctor` reports that `bend` or the kernel is missing. Running existing
 contracts (`check`, `replay`, `faults`) needs only Node; none of this is needed for that.
+
+`contractcheck` below is shorthand, not an installed command: it stands for
+`node <skill>/scripts/contractcheck.mjs`, or `node contracts/contractcheck.mjs` once Keep has
+copied the runner into the repo. Type the full command each time; a shell alias does not last
+from one command to the next.
 
 Checked on 2026-12-06 against Bend 2.0.40 (its install script, `bend guide`, and the
 JavaScript bundled in the `bend` binary), Lean 4.34.0, elan 4.5.0 (README and source) and
@@ -22,7 +27,7 @@ Bun's documentation. Recheck after an upgrade.
 |---|---|
 | `check`, `replay`, `faults` | Node 18+ (and the application's runtime for a harness) |
 | Write, check (`--check-only`) and compile a model | Bend |
-| Prove laws (`bend --verdict`, `cc verify-model`) | Bend and a built BendTT kernel |
+| Prove laws (`bend --verdict`, `contractcheck verify-model`) | Bend and a built BendTT kernel |
 | Build the kernel | Lean v4.34.0, **once** |
 
 `bend --verdict` looks for a kernel at `~/.bend/bendtt/<hash>/bendtt`, where the hash covers
@@ -30,7 +35,7 @@ the Lean version and Bend's `bendtt.lean`. If none is there, it builds one with
 `~/.elan/toolchains/leanprover--lean4---v4.34.0/bin/lean`, or else with `lean` and `leanc`
 from `PATH` (about 40 s). The kernel links only system libraries, so once it is built, Lean
 can be deleted. You need Lean again only when a Bend upgrade changes `bendtt.lean` (then
-`cc doctor` reports that the kernel cannot run), or if `~/.bend/bendtt` is deleted.
+`contractcheck doctor` reports that the kernel cannot run), or if `~/.bend/bendtt` is deleted.
 
 ## 2. What upstream recommends
 
@@ -80,7 +85,7 @@ export BEND_NO_TELEMETRY=1   # no daily update check to bend-lang.com
 export DO_NOT_TRACK=1        # bend runs on Bun: no crash-report uploads to bun.report
 ```
 
-To upgrade, repeat these steps instead of running `bend update`, then run `cc doctor`.
+To upgrade, repeat these steps instead of running `bend update`, then run `contractcheck doctor`.
 
 ## 5. Recommended install: the kernel (Lean, once)
 
@@ -97,7 +102,7 @@ curl -fsSL -o "$D/$F" "https://github.com/leanprover/lean4/releases/download/v$V
 gh api "repos/leanprover/lean4/releases/tags/v$V" --jq ".assets[] | select(.name==\"$F\") | .digest"
 shasum -a 256 "$D/$F"     # must equal the digest above, after "sha256:" (also on the release page)
 unzip -q "$D/$F" -d "$D"
-PATH="$D/lean-$V-$A/bin:$PATH" node <skill>/scripts/contractcheck.mjs doctor --need bend
+PATH="$D/lean-$V-$A/bin:$PATH" node <skill>/scripts/contractcheck.mjs doctor --need prove
 rm -rf "$D"
 ```
 
@@ -123,7 +128,7 @@ the `lean` and `lake` proxies can still download toolchains that a project asks 
 ## 7. Check
 
 ```sh
-node <skill>/scripts/contractcheck.mjs doctor --need bend
+node <skill>/scripts/contractcheck.mjs doctor --need prove
 ```
 
 Exit 0 and `can prove laws (verify-model): yes` mean every phase can run here.

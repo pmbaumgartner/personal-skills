@@ -5,8 +5,8 @@ Each fault changes one decision of the real code in a way that a user would noti
 A fault that is not caught shows a gap in the cases or in the observables.
 
 Prefer a subclass that overrides one method of the real class, or a copy of one function
-with one change. Name each fault after the user-visible error. Add each name to `variants`
-in contract.mjs.
+with one change. Name each fault after the user-visible error. harness.py reports every
+name in FAULTS to the runner as a variant.
 """
 
 FAULTS = {

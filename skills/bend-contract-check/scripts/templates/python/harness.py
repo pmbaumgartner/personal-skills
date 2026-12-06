@@ -1,8 +1,9 @@
 """Harness for the {{title}} contract: drives the real code, nothing else.
 
-Request (one JSON line):  {"variant": name, "traces": [[event, ...], ...]}
-Reply (one JSON line):    {"ok": [[observation, ...], ...]} or {"error": "message"}
-Standard library only. Debug output must go to stderr.
+Requests and replies are one JSON line each:
+  {"variants": true}                               -> {"ok": ["correct", *FAULTS]}
+  {"variant": name, "traces": [[event, ...], ...]} -> {"ok": [[observation, ...], ...]}
+Either may reply {"error": "message"}. Standard library only. Debug output must go to stderr.
 """
 
 import json
@@ -34,9 +35,8 @@ def run(variant, events):
         raised = {}
         try:
             system.apply(event)
-        except (
-            Exception
-        ) as error:  # recorded as an observable row, not a harness failure
+        except Exception as error:
+            # Recorded as an observable row, not a harness failure.
             raised = {"<raised>": {"exception": type(error).__name__}}
         try:
             rows = system.observe()
@@ -49,12 +49,15 @@ def run(variant, events):
     return states
 
 
+def handle(request):
+    if request.get("variants"):
+        return list(VARIANTS)
+    return [run(request["variant"], events) for events in request["traces"]]
+
+
 for line in sys.stdin:
     try:
-        request = json.loads(line)
-        reply = {
-            "ok": [run(request["variant"], events) for events in request["traces"]]
-        }
+        reply = {"ok": handle(json.loads(line))}
     except Exception as error:
         reply = {"error": f"{type(error).__name__}: {error}"}
     print(json.dumps(reply), flush=True)

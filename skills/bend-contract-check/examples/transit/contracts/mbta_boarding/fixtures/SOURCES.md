@@ -24,4 +24,4 @@ The cases in `contracts/mbta_boarding/contract.mjs` reuse selected records and d
 
 ## Toolchain
 
-`contracts/mbta_boarding/model/board.mjs` is generated from `Board.bend` in the same folder by Bend 2.0.40. The generated artifact contains Bend runtime helpers. The upstream license is included at `contracts/mbta_boarding/model/BEND-LICENSE.txt`. The CLI executes the bundled JavaScript with Node to allow an offline demo without installing a proof toolchain.
+`contracts/mbta_boarding/model/model.mjs` is generated from `Model.bend` in the same folder by Bend 2.0.40. The generated artifact contains Bend runtime helpers. The upstream license is included at `contracts/mbta_boarding/model/BEND-LICENSE.txt`. The CLI executes the bundled JavaScript with Node to allow an offline demo without installing a proof toolchain.

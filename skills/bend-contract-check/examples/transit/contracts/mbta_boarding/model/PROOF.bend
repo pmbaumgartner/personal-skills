@@ -1,5 +1,5 @@
 import Base
-import ./Board.bend as B
+import ./Model.bend as B
 import ./LAWS.bend as Laws
 
 def Laws.cancellation_precedes_stop_status(skipped):

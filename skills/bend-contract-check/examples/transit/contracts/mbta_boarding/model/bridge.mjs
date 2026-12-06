@@ -1,6 +1,7 @@
-// Transport only. The imported Bend artifact makes the state and time decisions.
+// Transport only. The compiled Bend model makes the state and time decisions.
 // contract.mjs calls evaluate(context, traces) in-process; no extra process is needed.
-import model from './board.mjs';
+// The runner sets CONTRACTCHECK_MODEL to a mutated model for `check --mutant`.
+const {default: model} = await import(process.env.CONTRACTCHECK_MODEL ?? './model.mjs');
 
 function list(values) {
   return values.reduceRight((tail, head) => ({$: 'Con', head, tail}), {$: 'Nil'});

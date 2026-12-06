@@ -5,7 +5,8 @@
 // A fault that is not caught shows a gap in the cases or in the observables.
 //
 // Prefer a subclass that overrides one method of the real class, or a copy of one function
-// with one change. Name each fault after the user-visible error.
+// with one change. Name each fault after the user-visible error. contract.mjs adds every
+// name in FAULTS to code.variants.
 
 export const FAULTS = {
   // 'stale-wins': StaleWins,

@@ -2,7 +2,8 @@
 // contract.mjs calls evaluate(context, traces). It returns one observation list per trace:
 // the state before the first event, then after each event.
 // One observation is {rowKey: {field: value}}.
-import model from './model.mjs';
+// The runner sets CONTRACTCHECK_MODEL to a mutated model for `check --mutant`; keep this line.
+const {default: model} = await import(process.env.CONTRACTCHECK_MODEL ?? './model.mjs');
 
 // Bend List from a JS array. Calls do not consume it: the same list can be passed twice.
 export function list(values) {

@@ -11,7 +11,7 @@ Implementation read before modeling: TODO yes/no
 
 ## Where it lives
 
-- Code under test: `TODO` (the entry point that the harness or `make()` drives)
+- Code under test: `TODO` (the entry point that the harness or `code.make()` drives)
 - Events: TODO (the raw input shape, as JSON)
 - Rows: key `TODO` (stable and readable); fields: TODO
 

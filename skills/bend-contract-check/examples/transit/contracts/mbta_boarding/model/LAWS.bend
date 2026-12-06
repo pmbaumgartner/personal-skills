@@ -1,5 +1,5 @@
 import Base
-import ./Board.bend as B
+import ./Model.bend as B
 
 law cancellation_precedes_stop_status:
   for skipped: Bool

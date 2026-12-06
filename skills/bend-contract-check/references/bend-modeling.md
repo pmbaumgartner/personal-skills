@@ -1,14 +1,17 @@
 # Bend for contract models
 
-Read sections 1 to 3 and 6 to 8 in step 3 (the model), and 4 and 5 for Prove. It covers only
-the part of Bend that a contract model needs.
+Read sections 1 to 3 and 6 to 8 in step 3 (the model), and 4 and 5 for Prove. It covers only the
+part of Bend that a contract model needs. `contractcheck` below is shorthand, not an installed
+command: it stands for `node <skill>/scripts/contractcheck.mjs`, or
+`node contracts/contractcheck.mjs` once Keep has copied the runner into the repo. Type the full
+command each time; a shell alias does not last from one command to the next.
 
 Sources, marked in the text:
 - **[guide]**: the Bend 2.0.40 guide (`bend guide` prints it; also
   https://github.com/bendlang/bend/blob/v2.0.40/guide/GUIDE.md).
 - **[checked]**: `examples/transit/contracts/mbta_boarding/model/`, which Bend 2.0.40 and the
   BendTT kernel accepted (14 laws). Copy syntax from there first.
-- **[compiled]**: observed in the generated `board.mjs`.
+- **[compiled]**: observed in the generated `model.mjs`.
 - **[tested]**: tried with Bend 2.0.40 on small files while writing this file.
 
 If your Bend version differs, run `bend guide` and trust it over this file.
@@ -26,7 +29,7 @@ If your Bend version differs, run `bend guide` and trust it over this file.
 ## 1. Toolchain
 
 - Install Bend, and build the kernel once with Lean v4.34.0, as in `install.md`.
-  `cc doctor` reports what can run.
+  `contractcheck doctor` reports what can run.
 - `bend file.bend --check-only` checks the file and its imports with Bend's own checker and
   runs nothing. It needs no Lean, so use it on `PROOF.bend` while you write proofs; it does
   not replace the kernel verdict.
@@ -35,9 +38,11 @@ If your Bend version differs, run `bend guide` and trust it over this file.
   `ALL PROOFS CHECK` only if every def outside Base is a valid proof with no `@unsafe` or
   foreign code [guide].
 - `bend Model.bend -o model.mjs` writes an ES module of the non-IO defs [guide].
-- `cc compile MODEL_DIR` runs `-o` for the Sketch; it needs no kernel.
-- `cc verify-model MODEL_DIR` (in `contractcheck.mjs`) wraps these three for Prove. It also rejects
-  open claims, holes and an empty `LAWS.bend`, and it runs model mutants.
+- `contractcheck compile --contract DIR` runs `-o` on `model/Model.bend` for the Sketch; it
+  needs no kernel.
+- `contractcheck verify-model --contract DIR` (in `contractcheck.mjs`) wraps these three for
+  Prove. It also rejects open claims, holes and an empty `LAWS.bend`, and it runs law mutants
+  (`--mutant`).
 
 ## 2. Language subset
 
@@ -103,12 +108,12 @@ If your Bend version differs, run `bend guide` and trust it over this file.
   Otherwise it fails with "a call smaller than run(t, 1n+f) (arguments are read left to right:
   each passed unchanged until one shrinks)" [tested]. Recurse on the list or Nat you matched.
 - `@unsafe` lifts the termination check, but dependent defs leave the proof guarantee
-  [guide]. Do not use it in a contract model; `cc verify-model` warns if it sees it.
+  [guide]. Do not use it in a contract model; `contractcheck verify-model` warns if it sees it.
 - Comments start with `#` [checked].
 
 ## 3. Model patterns
 
-From `Board.bend` [checked], except where marked [tested].
+From `Model.bend` [checked], except where marked [tested].
 
 - **State as a fold over history.** `latest(history, current)` walks a `List<&2, Frame>` and
   keeps the accepted frame. The bridge passes the prefix of events for each step, so the model
@@ -227,10 +232,11 @@ Good laws for contracts:
   `withdrawing_feed_entry_restores_listing` takes any `rows` and shows that a strictly newer
   empty snapshot makes every `(trip, day, seq)` listed.
 - **Isolation laws** with a hypothesis: `unrelated_trip_or_service_day_has_no_effect`.
-- **Tie and boundary laws**: `duplicate_timestamp_is_not_newer`, `any_same_timestamp_snapshot_is_ignored`.
+- **Tie and boundary laws**: `duplicate_timestamp_is_not_newer`,
+  `any_same_timestamp_snapshot_is_ignored`.
 - **Precedence laws**: `cancellation_precedes_stop_status`.
 
-A law with no proof def is an open claim [guide]. `cc verify-model` fails on open claims.
+A law with no proof def is an open claim [guide]. `contractcheck verify-model` fails on open claims.
 
 ## 5. Proofs
 
@@ -253,9 +259,10 @@ One def per law, named `Laws.<law>` (after `import ./LAWS.bend as Laws`), with t
   %Equal.sym(Bool, B.newer(1n+t, t), True{}, Laws.later_timestamp_is_newer(t)) : {B.read_frame(B.choose(_, ...), ...) == B.Listed{} : B.Status}
   {==}
   ```
-  With a hypothesis argument `fresh : {e == True{} : Bool}`, use `%Equal.sym(Bool, e, True{}, fresh)`.
+  With a hypothesis argument `fresh : {e == True{} : Bool}`, use
+  `%Equal.sym(Bool, e, True{}, fresh)`.
 - Holes [guide]: `?name` prints the goal at that point; `?TODO` leaves it open. Use them while
-  you work. `cc verify-model` rejects proofs that still contain holes.
+  you work. `contractcheck verify-model` rejects proofs that still contain holes.
 
 Work order: write the law, try `{==}`, run `bend PROOF.bend`, read the goal, then split or
 rewrite. If a law resists proof, check whether it is true. A false law is a finding.
@@ -298,12 +305,11 @@ rewrite. If a law resists proof, check whether it is true. A false law is a find
 ## 8. Known limits and open points
 
 - Checked against Bend 2.0.40 and Lean 4.34.0: every [guide] point here matches `bend guide`;
-  `cc verify-model` on the example gives `ALL PROOFS CHECK` for its 14 laws, and `Board.bend`
-  recompiles to the shipped `board.mjs` byte for byte. Mutants on freshness, ties and the
-  service-date key are KILLED; one on the hour length in `scheduled_epoch` SURVIVES, as
-  expected, because claim 7 of its `CONTRACT.md` is checked by execution only. A cached
-  kernel makes a verdict take seconds. The model templates
-  hold only comments.
+  `contractcheck verify-model` on the example gives `ALL PROOFS CHECK` for its 14 laws, and
+  `Model.bend` recompiles to the shipped `model.mjs` byte for byte. Law mutants on freshness,
+  ties and the service-date key are CAUGHT; one on the hour length in `scheduled_epoch` is
+  MISSED, as expected, because claim 7 of its `CONTRACT.md` is checked by execution only. A
+  cached kernel makes a verdict take seconds. The model templates hold only comments.
 - Bend has Char, String and F32 types (helpers appear in [compiled] output), but no model
   here has used them; text as code points (§3) is the tested route.
 - The JS target runs sequentially [guide]; large case sets are bounded by Node speed. The

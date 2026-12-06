@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {MISSING, RAISED, differences, drive, dropListItems, makeRng, reduceFailure, same} from '../scripts/contractcheck.mjs';
+import {MISSING, RAISED, differences, drive, makeRng, reduceFailure, same} from '../scripts/contractcheck.mjs';
 
 const SKILL = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const RUNNER = path.join(SKILL, 'scripts', 'contractcheck.mjs');
@@ -77,9 +77,7 @@ describe('units', () => {
     assert.deepEqual(trace, ['x']);
   });
 
-  test('dropListItems and same()', () => {
-    assert.deepEqual([...dropListItems({a: [1, [2, 3]]})],
-                     [{a: [[2, 3]]}, {a: [1]}, {a: [1, [3]]}, {a: [1, [2]]}]);
+  test('same() compares JSON values exactly', () => {
     assert.ok(same({a: [1, {b: null}]}, {a: [1, {b: null}]}));
     assert.ok(!same({a: 1}, {a: 1, b: undefined}));
     assert.ok(!same([1], {0: 1}));
@@ -101,11 +99,11 @@ describe('transit example (Python app behind a harness, Bend model in-process)',
   test('the correct board passes', () => {
     const {code, out} = cli(['check', ...args], {cwd: TRANSIT});
     assert.equal(code, 0, out);
-    assert.match(out, /118 traces, 536 observed states, 7504 row comparisons \(seed 19, generated 64\)/);
+    assert.match(out, /118 traces, 536 observed states, 7504 row comparisons \(seed 19, random 64\)/);
   });
 
   test('the fixed cases give the same counts as the original Python runner', () => {
-    const {code, out} = cli(['check', ...args, '--generated', 0], {cwd: TRANSIT});
+    const {code, out} = cli(['check', ...args, '--random', 0], {cwd: TRANSIT});
     assert.equal(code, 0, out);
     assert.match(out, /54 traces, 159 observed states, 2226 row comparisons/);
   });
@@ -133,7 +131,6 @@ describe('transit example (Python app behind a harness, Bend model in-process)',
 
 const TOY = ({predict = false, min = 0} = {}) => `
 export const name = 'toy-counter';
-export const variants = ['correct', 'no-cap', 'not-atomic'];
 class Counter {
   constructor() { this.value = 0; }
   apply(e) { if (e.add < 0) throw new RangeError('negative'); this.value = Math.min(10, this.value + e.add); }
@@ -146,8 +143,8 @@ class NotAtomic extends Counter {
   apply(e) { if (e.add < 0) { this.value += 1; throw new RangeError('negative'); } super.apply(e); }
 }
 const IMPL = {'correct': Counter, 'no-cap': NoCap, 'not-atomic': NotAtomic};
-export function make(variant) { return new IMPL[variant](); }
-export function reference(traces) {
+export const code = {variants: Object.keys(IMPL), make: variant => new IMPL[variant]()};
+export function model(traces) {
   return traces.map(events => {
     let value = 0;
     const states = [{counter: {value}}];
@@ -162,17 +159,17 @@ export function reference(traces) {
     return states;
   });
 }
-export function cases({generated, rng}) {
+export function cases({random, rng}) {
   const out = [['fill', [{add: 4}, {add: 4}, {add: 4}]], ['empty', []]];
-  for (let i = 0; i < generated; i++) {
+  for (let i = 0; i < random; i++) {
     out.push([\`gen-\${i}\`, Array.from({length: rng.int(1, 6)}, () => ({add: rng.int(${min}, 6)}))]);
   }
   return out;
 }
-export function* smaller(e) { if (e.add > 0) yield {add: e.add - 1}; }
+export function* shrink(e) { if (e.add > 0) yield {add: e.add - 1}; }
 `;
 
-describe('toy contract, in-process JS subject', () => {
+describe('toy contract, in-process JS code', () => {
   const run = (base, args) => cli([...args, '--contract', 'toy'], {cwd: base});
 
   test('passes, and a fault is caught with its exact values', () => {
@@ -186,6 +183,7 @@ describe('toy contract, in-process JS subject', () => {
     // Reduction keeps the exact values of the first difference (4+4+4 = 12 vs cap 10).
     assert.deepEqual([record.case, record.difference.model, record.difference.code], ['fill', 10, 12]);
     assert.equal(run(base, ['replay', 'r/fill.json', '--variant', 'correct']).code, 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(base, 'r/fill.json'), 'utf8')).random, 64);
   });
 
   test('an exception the model does not predict is a reducible difference', () => {
@@ -214,9 +212,9 @@ describe('toy contract, in-process JS subject', () => {
     const base = tmpdir();
     write(base, {'toy/contract.mjs': `
       export const name = 'two-fields';
-      export const variants = ['correct'];
-      export const make = () => ({n: 0, apply() { this.n++; }, observe() { return {r: {a: this.n, b: -this.n, c: 0}}; }});
-      export const reference = traces => traces.map(t => t.map(() => ({r: {a: 0, b: 0, c: 0}})).concat([{r: {a: 0, b: 0, c: 0}}]));
+      export const code = {variants: ['correct'],
+                           make: () => ({n: 0, apply() { this.n++; }, observe() { return {r: {a: this.n, b: -this.n, c: 0}}; }})};
+      export const model = traces => traces.map(t => t.map(() => ({r: {a: 0, b: 0, c: 0}})).concat([{r: {a: 0, b: 0, c: 0}}]));
       export const cases = () => [['one', [{}]]];`});
     const {code, out} = run(base, ['check', '--outdir', 'r']);
     assert.equal(code, 1, out);
@@ -230,9 +228,8 @@ describe('toy contract, in-process JS subject', () => {
     const base = tmpdir();
     write(base, {'toy/contract.mjs': `
       export const name = 'groups';
-      export const variants = ['correct'];
-      export const make = () => ({v: 0, apply(e) { this.v = e.v; }, observe() { return {r: {v: this.v}}; }});
-      export const reference = traces => traces.map(t => [{r: {v: 0}}, ...t.map(e => ({r: {v: e.want}}))]);
+      export const code = {variants: ['correct'], make: () => ({v: 0, apply(e) { this.v = e.v; }, observe() { return {r: {v: this.v}}; }})};
+      export const model = traces => traces.map(t => [{r: {v: 0}}, ...t.map(e => ({r: {v: e.want}}))]);
       export const cases = () => [['a', [{v: 1, want: 0}]], ['b', [{v: 2, want: 0}]], ['c', [{v: 1, want: 0}]]];`});
     const {code, out} = run(base, ['check', '--outdir', 'r']);
     assert.equal(code, 1, out);
@@ -244,23 +241,35 @@ describe('toy contract, in-process JS subject', () => {
 
   test('setup problems exit 2, never 1', () => {
     const cases = [
-      ['missing exports', "export const name = 'x';\nexport const variants = ['correct'];\n",
-       /missing: cases, reference, make\(variant\) or subject/],
+      ['missing exports', "export const name = 'x';\n", /missing: code, model, cases/],
       ['no cases', TOY().replace("const out = [['fill', [{add: 4}, {add: 4}, {add: 4}]], ['empty', []]];", 'const out = [];'),
        /no cases/],
+      ['case names that share a replay file', TOY().replace("['empty', []]", "['empty', []], ['a b', []], ['a/b', []]"),
+       /cases "a b" and "a\/b" both have the replay name a-b/],
       ['adapter error', TOY().replace('const out =', 'null.x; const out ='), /TypeError/],
     ];
     for (const [label, source, message] of cases) {
       const base = tmpdir();
       write(base, {'toy/contract.mjs': source});
-      const {code, out} = run(base, ['check', '--generated', 0]);
+      const {code, out} = run(base, ['check', '--random', 0]);
       assert.equal(code, 2, `${label}: ${out}`);
       assert.match(out, message, label);
     }
     const base = tmpdir();
-    write(base, {'toy/contract.mjs': TOY().replace("['correct', 'no-cap', 'not-atomic']", "['correct']")});
-    assert.match(run(base, ['faults']).out, /No faults registered/);
+    write(base, {'toy/contract.mjs': TOY().replace('variants: Object.keys(IMPL)', "variants: ['correct']")});
+    assert.match(run(base, ['faults']).out, /No faults/);
     assert.equal(run(base, ['check', '--variant', 'nope']).code, 2);
+  });
+
+  test('options are strict per command', () => {
+    const base = tmpdir();
+    write(base, {'toy/contract.mjs': TOY()});
+    for (const args of [['faults', '--variant', 'no-cap'], ['list', '--outdir', 'r'], ['replay', 'r.json', '--seed', 1],
+                        ['compile', '--random', 0], ['check', 'extra'], ['check', '--generated', 0]]) {
+      const {code, out} = run(base, args);
+      assert.equal(code, 2, `${args.join(' ')}: ${out}`);
+      assert.match(out, /Unknown option|Unexpected argument/, args.join(' '));
+    }
   });
 });
 
@@ -278,7 +287,12 @@ const variants = {'correct': () => counter(10), 'cap-9': () => counter(9)};
 for await (const line of createInterface({input: process.stdin})) {
   if (STRAY) console.log('debug: got a request');
   try {
-    const {variant, traces} = JSON.parse(line);
+    const request = JSON.parse(line);
+    if (request.variants) {
+      console.log(JSON.stringify({ok: process.env.VARIANTS ? JSON.parse(process.env.VARIANTS) : Object.keys(variants)}));
+      continue;
+    }
+    const {variant, traces} = request;
     const ok = traces.map(events => {
       const app = variants[variant]();
       const states = [app.observe()];
@@ -294,45 +308,60 @@ for await (const line of createInterface({input: process.stdin})) {
 }
 `;
 
-const COMMAND_CONTRACT = (reference, subjectEnv = '{}') => `
+const COMMAND_CONTRACT = (model, harnessEnv = '{}') => `
 export const name = 'toy-js-harness';
-export const variants = ['correct', 'cap-9'];
-export const subject = {command: [process.execPath, 'harness.mjs'], env: ${subjectEnv}};
-export const reference = ${reference};
+export const code = {command: [process.execPath, 'harness.mjs'], env: ${harnessEnv}};
+export const model = ${model};
 export function cases() { return [['fill', [{add: 4}, {add: 4}, {add: 4}]], ['one', [{add: 1}]]]; }
 `;
 
-const REFERENCE_FN = `traces => traces.map(events => {
+const MODEL_FN = `traces => traces.map(events => {
   let value = 0; const s = [{counter: {value}}];
   for (const e of events) { value = Math.min(10, value + e.add); s.push({counter: {value}}); }
   return s;
 })`;
 
 describe('process sides', () => {
-  test('a subject in another process (any language) is checked and its fault caught', () => {
+  test('code in another process (any language) is checked and its fault caught', () => {
     const base = tmpdir();
-    write(base, {'c/harness.mjs': HARNESS, 'c/contract.mjs': COMMAND_CONTRACT(REFERENCE_FN)});
+    write(base, {'c/harness.mjs': HARNESS, 'c/contract.mjs': COMMAND_CONTRACT(MODEL_FN)});
     assert.equal(cli(['check', '--contract', 'c'], {cwd: base}).code, 0);
     const {code, out} = cli(['check', '--contract', 'c', '--variant', 'cap-9'], {cwd: base});
     assert.equal(code, 1, out);
     assert.match(out, /value: model 10, code 9/);
   });
 
+  test('the harness reports its variants: faults and --variant use them, and "correct" is required', () => {
+    const base = tmpdir();
+    write(base, {'c/harness.mjs': HARNESS, 'c/contract.mjs': COMMAND_CONTRACT(MODEL_FN)});
+    let r = cli(['faults', '--contract', 'c'], {cwd: base});
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /CAUGHT cap-9/);
+    r = cli(['check', '--contract', 'c', '--variant', 'cap-8'], {cwd: base});
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /Unknown variant "cap-8"; available: correct, cap-9/);
+    for (const variants of ['["cap-9"]', '"correct"']) {
+      r = cli(['check', '--contract', 'c'], {cwd: base, env: {VARIANTS: variants}});
+      assert.equal(r.code, 2, r.out);
+      assert.match(r.out, /must be a list of strings that includes "correct"/);
+    }
+  });
+
   test('a stray stdout line from a harness is a protocol error (exit 2)', () => {
     const base = tmpdir();
-    write(base, {'c/harness.mjs': HARNESS, 'c/contract.mjs': COMMAND_CONTRACT(REFERENCE_FN, "{STRAY: '1'}")});
+    write(base, {'c/harness.mjs': HARNESS, 'c/contract.mjs': COMMAND_CONTRACT(MODEL_FN, "{STRAY: '1'}")});
     const {code, out} = cli(['check', '--contract', 'c'], {cwd: base});
     assert.equal(code, 2, out);
     assert.match(out, /(not JSON|unexpected line).*debug output must go to stderr/);
   });
 
-  test('a reference process that dies, hangs or reports an error exits 2', () => {
+  test('a model process that dies, hangs or reports an error exits 2', () => {
     for (const [script, message] of [['process.exit(3);', /exited before answering/],
                                      ['setInterval(() => {}, 1000);', /no reply after 1 s/],
                                      ["console.log(JSON.stringify({error: 'model refused'}));", /model refused/]]) {
       const base = tmpdir();
-      const reference = `{command: [process.execPath, 'ref.mjs'], timeout: 1}`;
-      write(base, {'c/harness.mjs': HARNESS, 'c/ref.mjs': script, 'c/contract.mjs': COMMAND_CONTRACT(reference)});
+      const model = `{command: [process.execPath, 'ref.mjs'], timeoutSeconds: 1}`;
+      write(base, {'c/harness.mjs': HARNESS, 'c/ref.mjs': script, 'c/contract.mjs': COMMAND_CONTRACT(model)});
       const {code, out} = cli(['check', '--contract', 'c'], {cwd: base});
       assert.equal(code, 2, out);
       assert.match(out, message);
@@ -342,57 +371,56 @@ describe('process sides', () => {
 
 // ------------------------------------------------------------------ init and CI path
 
-test('a model mutant is caught or missed, and the compiled model is always restored', {skip: !(HAS_PYTHON && HAS_BEND)}, () => {
-  const repo = tmpdir();
-  fs.cpSync(TRANSIT, repo, {recursive: true});
-  const compiled = path.join(repo, 'contracts/mbta_boarding/model/board.mjs');
-  const before = fs.readFileSync(compiled);
-  const run = (...mutant) => cli(['check', '--contract', 'contracts/mbta_boarding', '--source', 'Board.bend',
-                                  '--artifact', 'board.mjs', '--model-mutant', ...mutant], {cwd: repo});
+test('transit: a model mutant is caught or missed by the cases', {skip: !(HAS_PYTHON && HAS_BEND)}, () => {
+  const run = (...mutant) => cli(['check', '--contract', 'contracts/mbta_boarding', '--mutant', ...mutant], {cwd: TRANSIT});
   let r = run('Nat.is_gt(t, s)', 'Nat.is_ge(t, s)');
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /CAUGHT model mutant.*mutated model/);
+  assert.match(r.out, /CAUGHT mutant.*mutated model/);
   r = run('Nat.mul(hour, 3600n)', 'Nat.mul(hour, 3600n )');
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /MISSED model mutant/);
-  assert.deepEqual(fs.readFileSync(compiled), before);
+  assert.match(r.out, /MISSED mutant/);
 });
 
 describe('init', () => {
-  const LANG_FILES = {python: ['harness.py', '.gitignore'], js: [], rust: ['harness/Cargo.toml', 'harness/src/main.rs', '.gitignore'], command: []};
+  const HARNESS_FILES = {python: ['harness.py', '.gitignore'], js: [], rust: ['harness/Cargo.toml', 'harness/src/main.rs', '.gitignore'], command: []};
 
-  test('creates a sketch contract for each language, with nothing else in the repo', () => {
-    for (const [lang, extra] of Object.entries(LANG_FILES)) {
+  test('creates a sketch contract for each harness, with nothing else in the repo', () => {
+    for (const [harness, extra] of Object.entries(HARNESS_FILES)) {
       const repo = tmpdir();
-      const {code, out} = cli(['init', '--repo', repo, '--name', 'fare_cap', '--lang', lang]);
+      const {code, out} = cli(['init', '--repo', repo, '--name', 'fare_cap', '--harness', harness]);
       assert.equal(code, 0, out);
       const dir = path.join(repo, 'contracts', 'fare_cap');
       for (const file of ['CONTRACT.md', 'contract.mjs', 'model/Model.bend', 'model/bridge.mjs', ...extra]) {
-        assert.ok(fs.existsSync(path.join(dir, file)), `${lang}: ${file}`);
+        assert.ok(fs.existsSync(path.join(dir, file)), `${harness}: ${file}`);
       }
       for (const file of ['model/LAWS.bend', 'faults.py', 'faults.mjs', 'replays']) {
-        assert.ok(!fs.existsSync(path.join(dir, file)), `${lang}: ${file}`);
+        assert.ok(!fs.existsSync(path.join(dir, file)), `${harness}: ${file}`);
       }
       assert.ok(fs.readFileSync(path.join(dir, 'contract.mjs'), 'utf8').includes("'fare-cap-v1'"));
       assert.ok(!fs.existsSync(path.join(repo, 'contracts', 'contractcheck.mjs')));
       // The template loads and has every required export; it stops only because it has no cases yet.
       const listed = cli(['list', '--contract', 'contracts/fare_cap'], {cwd: repo});
       assert.equal(listed.code, 2, listed.out);
-      assert.match(listed.out, /no cases/, lang);
+      assert.match(listed.out, /no cases/, harness);
     }
   });
 
   test('the Python harness template runs without faults.py', {skip: !HAS_PYTHON}, () => {
     const repo = tmpdir();
-    cli(['init', '--repo', repo, '--name', 'fare_cap', '--lang', 'python']);
+    cli(['init', '--repo', repo, '--name', 'fare_cap', '--harness', 'python']);
     const run = spawnSync('python3', ['harness.py'], {cwd: path.join(repo, 'contracts/fare_cap'), encoding: 'utf8',
-                                                      input: '{"variant": "correct", "traces": [[]]}\n'});
-    assert.match(run.stdout, /^\{"error": "NotImplementedError: TODO/, run.stderr);
+                                                      input: '{"variants": true}\n{"variant": "correct", "traces": [[]]}\n'});
+    const [variants, traces] = run.stdout.trim().split('\n');
+    assert.deepEqual(JSON.parse(variants), {ok: ['correct']}, run.stderr);
+    assert.match(traces, /^\{"error": "NotImplementedError: TODO/, run.stderr);
   });
 
   test('never touches an existing contract and rejects bad names', () => {
     const repo = tmpdir();
-    cli(['init', '--repo', repo, '--name', 'fare_cap']);
+    // No default harness: a new contract needs --harness.
+    assert.equal(cli(['init', '--repo', repo, '--name', 'fare_cap']).code, 2);
+    assert.ok(!fs.existsSync(path.join(repo, 'contracts')));
+    cli(['init', '--repo', repo, '--name', 'fare_cap', '--harness', 'python']);
     const file = path.join(repo, 'contracts/fare_cap/contract.mjs');
     fs.writeFileSync(file, '// edited\n');
     fs.rmSync(path.join(repo, 'contracts/fare_cap/model/Model.bend'));
@@ -400,17 +428,17 @@ describe('init', () => {
     assert.equal(code, 0, out);
     assert.equal(fs.readFileSync(file, 'utf8'), '// edited\n');
     assert.ok(!fs.existsSync(path.join(repo, 'contracts/fare_cap/model/Model.bend')));
-    for (const name of ['Fare-Cap', '1x']) assert.equal(cli(['init', '--repo', repo, '--name', name]).code, 2);
+    for (const name of ['Fare-Cap', '1x']) assert.equal(cli(['init', '--repo', repo, '--name', name, '--harness', 'js']).code, 2);
   });
 
   test('--prove and --keep add their files to an existing contract and change nothing else', () => {
     const repo = tmpdir();
-    cli(['init', '--repo', repo, '--name', 'fare_cap', '--lang', 'js']);
+    cli(['init', '--repo', repo, '--name', 'fare_cap', '--harness', 'js']);
     const dir = path.join(repo, 'contracts/fare_cap');
     fs.writeFileSync(path.join(dir, 'contract.mjs'), '// edited\n');
-    // Keep must know the language of an existing contract to pick its faults file.
+    // Keep must know the harness of an existing contract to pick its faults file.
     assert.equal(cli(['init', '--repo', repo, '--name', 'fare_cap', '--keep']).code, 2);
-    const {code, out} = cli(['init', '--repo', repo, '--name', 'fare_cap', '--lang', 'js', '--prove', '--keep']);
+    const {code, out} = cli(['init', '--repo', repo, '--name', 'fare_cap', '--harness', 'js', '--prove', '--keep']);
     assert.equal(code, 0, out);
     assert.equal(fs.readFileSync(path.join(dir, 'contract.mjs'), 'utf8'), '// edited\n');
     for (const f of ['model/LAWS.bend', 'model/PROOF.bend', 'faults.mjs', 'replays/open', '../contractcheck.mjs']) {
@@ -424,26 +452,28 @@ describe('init', () => {
     fs.cpSync(TRANSIT, repo, {recursive: true});
     const faults = path.join(repo, 'contracts/mbta_boarding/faults.py');
     const before = fs.readFileSync(faults, 'utf8');
-    assert.equal(cli(['init', '--repo', repo, '--name', 'mbta_boarding', '--lang', 'python', '--keep']).code, 0);
+    assert.equal(cli(['init', '--repo', repo, '--name', 'mbta_boarding', '--harness', 'python', '--keep']).code, 0);
     assert.equal(fs.readFileSync(faults, 'utf8'), before);
     const copy = path.join(repo, 'contracts', 'contractcheck.mjs');
     const run = spawnSync(process.execPath, [copy, 'check', '--contract', 'contracts/mbta_boarding'],
                           {cwd: repo, encoding: 'utf8'});
     assert.equal(run.status, 0, run.stdout + run.stderr);
-    const init = spawnSync(process.execPath, [copy, 'init', '--repo', repo, '--name', 'other'], {encoding: 'utf8'});
+    const init = spawnSync(process.execPath, [copy, 'init', '--repo', repo, '--name', 'other', '--harness', 'js'], {encoding: 'utf8'});
     assert.equal(init.status, 2);
     assert.match(init.stderr, /templates folder/);
   });
 });
 
-// ------------------------------------------------------------------ verify-model (stub bend)
+// ------------------------------------------------------------------ Bend commands (stub bend)
 
 const STUB_BEND = `#!/usr/bin/env node
-// Stand-in for bend: a verdict passes unless the sibling Model.bend says "is_ge".
-const fs = require('fs'), path = require('path'), crypto = require('crypto');
+// Stand-in for bend. Compiling copies the source, so a Model.bend written in JS "compiles" to a
+// loadable model.mjs. A verdict passes unless the sibling Model.bend says "is_ge".
+const fs = require('fs'), path = require('path');
 const args = process.argv.slice(2), src = args[0];
 if (args.includes('version')) { console.log('bend 2.0.40'); process.exit(0); }
-if (args.length === 1) process.exit(fs.readFileSync(src, 'utf8').includes('TYPEERR') ? 1 : 0);
+if (fs.readFileSync(src, 'utf8').includes('TYPEERR')) { console.log('type error'); process.exit(1); }
+if (args.length === 1) process.exit(0);
 if (args.includes('--verdict')) {
   if (process.env.STUB_NO_KERNEL) { console.log('Error: BendTT infrastructure: the kernel did not build'); process.exit(1); }
   const model = fs.readFileSync(path.join(path.dirname(src), 'Model.bend'), 'utf8');
@@ -451,41 +481,51 @@ if (args.includes('--verdict')) {
   console.log('ALL PROOFS CHECK');
   process.exit(0);
 }
-if (fs.readFileSync(src, 'utf8').includes('TYPEERR')) { console.log('type error'); process.exit(1); }
-const out = args[args.indexOf('-o') + 1];
-fs.writeFileSync(out, '// compiled ' + crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex') + '\\n');
+fs.copyFileSync(src, args[args.indexOf('-o') + 1]);
 `;
 
-describe('verify-model with a stub bend', () => {
+function stubBend(base) {
+  const stub = path.join(base, 'bend');
+  fs.writeFileSync(stub, STUB_BEND, {mode: 0o755});
+  return stub;
+}
+
+describe('verify-model and compile with a stub bend', () => {
   function setup() {
     const base = tmpdir();
-    const stub = path.join(base, 'bend');
-    fs.writeFileSync(stub, STUB_BEND, {mode: 0o755});
+    const stub = stubBend(base);
     write(base, {
       'model/Model.bend': 'def newer(t: Nat, s: Nat) -> Bool:\n  Nat.is_gt(t, s)\n',
       'model/LAWS.bend': 'import ./Model.bend as M\nlaw a:\n  for t: Nat\n  {x == x : Nat}\n',
       'model/PROOF.bend': 'import ./LAWS.bend as Laws\ndef Laws.a(t):\n  {==}\n',
     });
-    const verify = (...extra) => cli(['verify-model', path.join(base, 'model'), ...extra], {env: {BEND: stub}});
-    return {base, verify};
+    const verify = (...extra) => cli(['verify-model', '--contract', base, ...extra], {env: {BEND: stub}});
+    const compile = () => cli(['compile', '--contract', base], {env: {BEND: stub}});
+    return {base, verify, compile};
   }
 
-  test('creates, matches and detects drift of the compiled file', () => {
-    const {base, verify} = setup();
+  test('checks the compiled file against Model.bend and never writes it', () => {
+    const {base, verify, compile} = setup();
+    const compiled = path.join(base, 'model/model.mjs');
     let r = verify();
     assert.equal(r.code, 1, r.out);
-    assert.match(r.out, /model.mjs is missing/);
-    assert.equal(verify('--update').code, 0);
+    assert.match(r.out, /model.mjs is missing; run compile/);
+    assert.ok(!fs.existsSync(compiled));
+    assert.equal(compile().code, 0);
     r = verify();
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /PASS model.mjs matches/);
     fs.writeFileSync(path.join(base, 'model/Model.bend'), 'def newer(t: Nat, s: Nat) -> Bool:\n  Nat.is_gt(s, t)\n');
-    assert.match(verify().out, /differs/);
+    const before = fs.readFileSync(compiled);
+    r = verify();
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /differs.*run compile/);
+    assert.deepEqual(fs.readFileSync(compiled), before);
   });
 
   test('fails on open claims, empty laws and a failed verdict', () => {
-    const {base, verify} = setup();
-    verify('--update');
+    const {base, verify, compile} = setup();
+    compile();
     fs.appendFileSync(path.join(base, 'model/LAWS.bend'), 'law b:\n  for t: Nat\n  {y == y : Nat}\n');
     let r = verify();
     assert.equal(r.code, 1);
@@ -498,55 +538,117 @@ describe('verify-model with a stub bend', () => {
     assert.match(r.out, /FAIL kernel verdict/);
   });
 
-  test('mutants must be killed; ill-typed or absent mutants are setup errors', () => {
-    const {verify} = setup();
-    verify('--update');
+  test('mutants must be caught by a law; ill-typed or absent mutants are setup errors', () => {
+    const {verify, compile} = setup();
+    compile();
     let r = verify('--mutant', 'Nat.is_gt(t, s)', 'Nat.is_ge(t, s)');
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /KILLED/);
+    assert.match(r.out, /CAUGHT mutant/);
     r = verify('--mutant', 'newer', 'fresher');
     assert.equal(r.code, 1);
-    assert.match(r.out, /SURVIVED/);
-    r = verify('--mutant', 'Nat.is_gt(t, s)', 'TYPEERR');
-    assert.equal(r.code, 2);
-    assert.match(r.out, /INVALID/);
+    assert.match(r.out, /MISSED mutant/);
+    r = verify('--mutant', 'newer', 'fresher', '--mutant', 'Nat.is_gt(t, s)', 'TYPEERR');
+    assert.equal(r.code, 2, 'INVALID takes precedence over MISSED');
+    assert.match(r.out, /INVALID mutant/);
     assert.equal(verify('--mutant', 'absent text', 'x').code, 2);
   });
 
-  test('a kernel that cannot run is a setup error, not a failed law or a killed mutant', () => {
-    const {base, verify} = setup();
-    verify('--update');
-    const stub = path.join(base, 'bend');
-    const r = cli(['verify-model', path.join(base, 'model'), '--mutant', 'Nat.is_gt(t, s)', 'Nat.is_ge(t, s)'],
-      {env: {BEND: stub, STUB_NO_KERNEL: '1'}});
+  test('a kernel that cannot run is a setup error, not a failed law or a caught mutant', () => {
+    const {base, compile} = setup();
+    compile();
+    const r = cli(['verify-model', '--contract', base, '--mutant', 'Nat.is_gt(t, s)', 'Nat.is_ge(t, s)'],
+      {env: {BEND: path.join(base, 'bend'), STUB_NO_KERNEL: '1'}});
     assert.equal(r.code, 2, r.out);
     assert.match(r.out, /BendTT kernel cannot run/);
-    assert.doesNotMatch(r.out, /KILLED|FAIL kernel verdict/);
+    assert.doesNotMatch(r.out, /CAUGHT|FAIL kernel verdict/);
   });
 
   test('compile needs only bend, not the kernel; a model that does not check is a setup error', () => {
     const {base} = setup();
     const stub = path.join(base, 'bend');
-    const model = path.join(base, 'model');
-    let r = cli(['compile', model], {env: {BEND: stub, STUB_NO_KERNEL: '1'}});
+    let r = cli(['compile', '--contract', base], {env: {BEND: stub, STUB_NO_KERNEL: '1'}});
     assert.equal(r.code, 0, r.out);
-    assert.match(fs.readFileSync(path.join(model, 'model.mjs'), 'utf8'), /compiled/);
-    fs.writeFileSync(path.join(model, 'Model.bend'), 'TYPEERR\n');
-    r = cli(['compile', model], {env: {BEND: stub}});
+    assert.match(fs.readFileSync(path.join(base, 'model/model.mjs'), 'utf8'), /Nat\.is_gt/);
+    fs.writeFileSync(path.join(base, 'model/Model.bend'), 'TYPEERR\n');
+    r = cli(['compile', '--contract', base], {env: {BEND: stub}});
     assert.equal(r.code, 2, r.out);
     assert.match(r.out, /does not compile/);
   });
 
   test('a missing bend is a setup error', () => {
     const {base} = setup();
-    const r = cli(['verify-model', path.join(base, 'model')], {env: {BEND: '/nonexistent/bend'}});
+    const r = cli(['verify-model', '--contract', base], {env: {BEND: '/nonexistent/bend'}});
     assert.equal(r.code, 2);
-    assert.match(r.out, /Bend not found/);
+    assert.match(r.out, /Bend not found.*references\/install\.md/);
   });
 });
 
-test('doctor reports what can run', () => {
-  const {code, out} = cli(['doctor']);
+// A toy contract whose "Bend" model is JS, so the stub can compile mutants of it.
+const MUTANT_CONTRACT = {
+  'c/model/Model.bend': 'export default {cap: 10};\n',
+  'c/model/bridge.mjs': `const {default: model} = await import(process.env.CONTRACTCHECK_MODEL ?? './model.mjs');
+export const evaluate = traces => traces.map(events => {
+  let value = 0; const s = [{counter: {value}}];
+  for (const e of events) { value = Math.min(model.cap, value + e.add); s.push({counter: {value}}); }
+  return s;
+});`,
+  'c/contract.mjs': `import {evaluate} from './model/bridge.mjs';
+export const name = 'toy-mutants';
+const counter = () => ({value: 0, apply(e) { this.value = Math.min(10, this.value + e.add); },
+                        observe() { return {counter: {value: this.value}}; }});
+export const code = {variants: ['correct'], make: counter};
+export const model = evaluate;
+export const cases = () => [['fill', [{add: 4}, {add: 4}, {add: 4}]]];`,
+};
+
+describe('check --mutant with a stub bend', () => {
+  function setup() {
+    const base = tmpdir();
+    const stub = stubBend(base);
+    write(base, MUTANT_CONTRACT);
+    assert.equal(cli(['compile', '--contract', 'c'], {cwd: base, env: {BEND: stub}}).code, 0);
+    const check = (...args) => cli(['check', '--contract', 'c', ...args], {cwd: base, env: {BEND: stub}});
+    return {base, check};
+  }
+
+  test('mutants are CAUGHT, MISSED or INVALID, and the real model.mjs is never written', () => {
+    const {base, check} = setup();
+    const compiled = path.join(base, 'c/model/model.mjs');
+    const before = fs.readFileSync(compiled);
+    const mtime = fs.statSync(compiled).mtimeMs;
+    let r = check('--mutant', 'cap: 10', 'cap: 12');
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /CAUGHT mutant.*mutated model[\s\S]*value: model 12, code 10/);
+    r = check('--mutant', 'cap: 10', 'cap: 10, unused: 1');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /MISSED mutant/);
+    r = check('--mutant', 'cap: 10', 'cap: 10, unused: 1', '--mutant', 'cap: 10', 'TYPEERR');
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /INVALID mutant/);
+    assert.deepEqual(fs.readFileSync(compiled), before);
+    assert.equal(fs.statSync(compiled).mtimeMs, mtime);
+    assert.equal(check().code, 0, 'the real model still agrees with the code');
+  });
+
+  test('a bridge that ignores CONTRACTCHECK_MODEL, --variant or --outdir with --mutant are setup errors', () => {
+    const {base, check} = setup();
+    for (const extra of [['--variant', 'correct'], ['--outdir', 'r']]) {
+      const r = check('--mutant', 'cap: 10', 'cap: 12', ...extra);
+      assert.equal(r.code, 2, r.out);
+      assert.match(r.out, /drop --variant and --outdir/);
+    }
+    const bridge = path.join(base, 'c/model/bridge.mjs');
+    fs.writeFileSync(bridge, fs.readFileSync(bridge, 'utf8').replace("process.env.CONTRACTCHECK_MODEL ?? './model.mjs'", "'./model.mjs'"));
+    const r = check('--mutant', 'cap: 10', 'cap: 12');
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /must load the model through CONTRACTCHECK_MODEL/);
+  });
+});
+
+test('doctor reports what can run, and exits 2 when a need is not met', () => {
+  let {code, out} = cli(['doctor']);
   assert.equal(code, 0, out);
   assert.match(out, /can run existing contracts \(check, replay, faults\): yes/);
+  ({code, out} = cli(['doctor', '--need', 'prove'], {env: {BEND: '/nonexistent/bend'}}));
+  assert.equal(code, 2, out);
 });
