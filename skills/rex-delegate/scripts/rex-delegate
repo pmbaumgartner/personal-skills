@@ -1,0 +1,418 @@
+#!/usr/bin/env bash
+# Run Claude Code, Codex, or Pi non-interactively in a background Rex tab.
+set -euo pipefail
+unset CDPATH
+
+state_root="${XDG_STATE_HOME:-$HOME/.local/state}/rex-delegate"
+self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+result_lines=60
+changes_lines=20
+
+# Shared with the EXIT traps, so not local.
+agent="" title="" id="" run_dir="" top="" agent_pid=""
+
+usage() {
+  cat >&2 <<'EOF'
+usage: rex-delegate run [--here] [--close] [--cwd DIR] [--title TEXT]
+                        [--model MODEL] [--effort LEVEL] AGENT PROMPT_FILE|-
+       rex-delegate wait [--for DURATION] RUN_DIR
+       rex-delegate defaults [--cwd DIR] [AGENT...]
+AGENT is claude, codex, or pi.
+EOF
+  exit 2
+}
+
+die() {
+  echo "rex-delegate: $*" >&2
+  exit 1
+}
+
+# Print at most $1 lines of file $2, then say where the rest is.
+show() {
+  local max=$1 file=$2 total
+  total=$(awk 'END { print NR }' "$file")
+  head -n "$max" "$file"
+  if [ "$total" -gt "$max" ]; then echo "... $((total - max)) more lines in $file"; fi
+}
+
+# Report state to Rex (OSC 7501), which shows it on the tab.
+report_status() {
+  local msg
+  msg=$(printf '%s' "$2" | LC_ALL=C tr -d '\000-\037\177' | base64 | tr -d '\n')
+  printf '\033]7501;state=%s:app=%s:msg=%s\007' "$1" "$agent" "$msg"
+}
+
+# Move the new tab just after the caller's tab and any delegate tabs already
+# there, so a parent's delegates sit together under it.
+place_after_parent() {
+  local new_window=$1 parent_window before
+  parent_window=$(rex block inspect "$REX_BLOCK" --json | jq -er '.block.window_id')
+  before=$(rex session inspect "$REX_BLOCK" --json | jq -r --arg p "$parent_window" --arg n "$new_window" '
+    [.windows[] | select(.window_id != $n)] as $ws
+    | ($ws | map(.window_id) | index($p)) as $i
+    | [$ws[($i + 1):][] | select(.label | startswith("↳ ") | not)] | first | .window_id // ""')
+  if [ -n "$before" ]; then
+    rex api call -s "$REX_BLOCK" session.move_window \
+      "$(jq -nc --arg w "$new_window" --arg b "$before" '{window_id: $w, before_window_id: $b}')" >/dev/null
+  fi
+}
+
+# Print "MODEL<tab>EFFORT" that AGENT would use in DIR without overrides, each
+# empty when no setting names one. These are the settings files the agents
+# read; command-line overrides and managed settings are not consulted.
+agent_defaults() {
+  local agent=$1 dir=$2 root f model="" effort=""
+  root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || root=$dir
+  case $agent in
+    claude)
+      for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" \
+        "$root/.claude/settings.json" "$root/.claude/settings.local.json"; do
+        [ -f "$f" ] || continue
+        model=$(jq -r --arg v "$model" '.model // $v' "$f")
+        effort=$(jq -r --arg v "$effort" '.effortLevel // $v' "$f")
+      done
+      model=${ANTHROPIC_MODEL:-$model}
+      effort=${CLAUDE_CODE_EFFORT_LEVEL:-$effort}
+      printf '%s\t%s\n' "$model" "$effort"
+      ;;
+    codex)
+      f="${CODEX_HOME:-$HOME/.codex}/config.toml"
+      if [ -f "$f" ]; then codex_defaults "$f"; else printf '\t\n'; fi
+      ;;
+    pi)
+      local provider="" name=""
+      for f in "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json" "$dir/.pi/settings.json"; do
+        [ -f "$f" ] || continue
+        provider=$(jq -r --arg v "$provider" '.defaultProvider // $v' "$f")
+        name=$(jq -r --arg v "$name" '.defaultModel // $v' "$f")
+        effort=$(jq -r --arg v "$effort" '.defaultThinkingLevel // $v' "$f")
+      done
+      if [ -n "$name" ]; then model=${provider:+$provider/}$name; fi
+      printf '%s\t%s\n' "$model" "$effort"
+      ;;
+  esac
+}
+
+# Read model and model_reasoning_effort from a Codex config.toml, letting the
+# selected profile's values win over the top-level ones.
+codex_defaults() {
+  awk '
+    /^[[:space:]]*\[/ {
+      table = $0
+      sub(/^[[:space:]]*\[[[:space:]]*/, "", table); sub(/[[:space:]]*\].*$/, "", table)
+      gsub(/"/, "", table)
+      next
+    }
+    /^[[:space:]]*(model|model_reasoning_effort|profile)[[:space:]]*=/ {
+      key = $0; sub(/[[:space:]]*=.*/, "", key); gsub(/[[:space:]]/, "", key)
+      val = $0; sub(/^[^=]*=[[:space:]]*/, "", val); sub(/[[:space:]]*(#.*)?$/, "", val)
+      gsub(/^["\047]|["\047]$/, "", val)
+      v[table SUBSEP key] = val
+    }
+    END {
+      p = "profiles." v["" SUBSEP "profile"]
+      m = v["" SUBSEP "model"]; e = v["" SUBSEP "model_reasoning_effort"]
+      if ((p SUBSEP "model") in v) m = v[p SUBSEP "model"]
+      if ((p SUBSEP "model_reasoning_effort") in v) e = v[p SUBSEP "model_reasoning_effort"]
+      printf "%s\t%s\n", m, e
+    }' "$1"
+}
+
+# Describe a model or effort setting: the override if given, else the default.
+describe() {
+  if [ -n "$1" ]; then echo "$1"; elif [ -n "$2" ]; then echo "$2 (default)"; else echo "agent's built-in default"; fi
+}
+
+cmd_defaults() {
+  local cwd=$PWD a d model effort
+  if [ "${1:-}" = --cwd ]; then
+    [ $# -ge 2 ] || usage
+    cwd=$2
+    shift 2
+  fi
+  cwd=$(cd -- "$cwd" && pwd)
+  [ $# -gt 0 ] || set -- claude codex pi
+  for a in "$@"; do
+    case $a in claude | codex | pi) ;; *) die "unknown agent: $a" ;; esac
+    d=$(agent_defaults "$a" "$cwd")
+    model=${d%%	*} effort=${d#*	}
+    echo "$a: model ${model:-unset}, effort ${effort:-unset}"
+  done
+}
+
+# Undo a run that failed before its tab started.
+rollback() {
+  if [ -n "$top" ]; then
+    git -C "$top" worktree remove --force "$run_dir/worktree" >/dev/null 2>&1 || true
+    git -C "$top" branch -D "delegate/$id" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$run_dir"
+}
+
+cmd_run() {
+  local here=0 close=0 cwd=$PWD prompt workdir rel="" tool out model="" effort="" d block
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --here) here=1; shift ;;
+      --close) close=1; shift ;;
+      --cwd) [ $# -ge 2 ] || usage; cwd=$2; shift 2 ;;
+      --title) [ $# -ge 2 ] || usage; title=$2; shift 2 ;;
+      --model) [ $# -ge 2 ] || usage; model=$2; shift 2 ;;
+      --effort) [ $# -ge 2 ] || usage; effort=$2; shift 2 ;;
+      -) break ;;
+      -*) usage ;;
+      *) break ;;
+    esac
+  done
+  [ $# -eq 2 ] || usage
+  agent=$1
+  prompt=$2
+  case $agent in claude | codex | pi) ;; *) die "unknown agent: $agent" ;; esac
+  for tool in "$agent" git jq rex; do
+    command -v "$tool" >/dev/null || die "$tool is not on PATH"
+  done
+  [ -n "${REX_BLOCK:-}" ] || die "REX_BLOCK is not set; run this inside a Rex terminal"
+  [ "$prompt" = - ] || { [ -r "$prompt" ] && [ ! -d "$prompt" ]; } || die "cannot read prompt file: $prompt"
+  cwd=$(cd -- "$cwd" && pwd)
+  if [ "$here" -eq 0 ]; then
+    top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) ||
+      die "$cwd is not in a git repository; pass --here to run in place"
+    git -C "$top" rev-parse --verify --quiet HEAD >/dev/null ||
+      die "$top has no commits to start a worktree from; pass --here"
+    rel=$(git -C "$cwd" rev-parse --show-prefix)
+  fi
+
+  id="$(date +%Y%m%d-%H%M%S)-$agent-$$"
+  run_dir="$state_root/$id"
+  mkdir -p "$run_dir"
+  trap rollback EXIT
+
+  if [ "$here" -eq 1 ]; then
+    workdir=$cwd
+  else
+    git -C "$top" worktree add --quiet -b "delegate/$id" "$run_dir/worktree" HEAD
+    git -C "$run_dir/worktree" rev-parse HEAD >"$run_dir/base"
+    workdir="$run_dir/worktree"
+    # The caller's directory may hold nothing tracked, so it may be missing.
+    if [ -n "$rel" ]; then
+      workdir="$workdir/${rel%/}"
+      mkdir -p "$workdir"
+    fi
+  fi
+
+  if [ "$prompt" = - ]; then cat >"$run_dir/prompt.md"; else cat <"$prompt" >"$run_dir/prompt.md"; fi
+  LC_ALL=C grep -q '[^[:space:]]' "$run_dir/prompt.md" || die "the prompt is empty"
+  # jq counts characters whatever the locale and replaces invalid UTF-8.
+  title=$(printf '%s' "$title" | jq -Rrs 'gsub("[[:cntrl:]]"; "") | gsub("^\\s+|\\s+$"; "")')
+  if [ -z "$title" ]; then
+    title=$(LC_ALL=C grep -m1 '[^[:space:]]' "$run_dir/prompt.md" |
+      jq -Rr 'gsub("[[:cntrl:]]"; "") | sub("^[\\s#*-]+"; "") | sub("\\s+$"; "")')
+  fi
+  title=$(printf '%s' "$title" | jq -Rrs 'if length > 48 then .[:47] + "…" elif . == "" then "task" else . end')
+
+  cat >>"$run_dir/prompt.md" <<EOF
+
+---
+You are running non-interactively, delegated by another coding agent. Nobody can
+answer questions, so make reasonable assumptions and state them. Work only in
+$workdir and leave your changes uncommitted.
+
+Your final message goes back to the delegating agent and uses up its context, so
+keep it under 200 words: the outcome, the files you changed, and anything left
+undone. Write longer detail worth keeping to $run_dir/report.md and point to
+that file instead of repeating it.
+EOF
+  printf '%s\n' "$agent" >"$run_dir/agent"
+  printf '%s\n' "$workdir" >"$run_dir/workdir"
+  printf '%s\n' "$title" >"$run_dir/title"
+  printf '%s\n' "$model" >"$run_dir/model"
+  printf '%s\n' "$effort" >"$run_dir/effort"
+  d=$(agent_defaults "$agent" "$workdir")
+  printf 'model: %s  effort: %s\n' "$(describe "$model" "${d%%	*}")" "$(describe "$effort" "${d#*	}")" >"$run_dir/settings"
+  if [ "$close" -eq 1 ]; then : >"$run_dir/close"; fi
+
+  # From here the agent may be running, so keep its state whatever happens.
+  trap - EXIT
+  out=$(rex window new "↳ $agent: $title" -c "$workdir" --env PATH --keep-open \
+    --focus=false --json -- "$self" __exec "$run_dir") ||
+    die "Rex did not confirm the tab started. If no tab opened, remove $run_dir$([ -z "$top" ] || echo " and run: git -C '$top' worktree remove --force '$run_dir/worktree'; git -C '$top' branch -D 'delegate/$id'")"
+  # The tab records its own block too, in case Rex's reply lacks it.
+  if block=$(printf '%s\n' "$out" | jq -er '.block_ids[0]'); then
+    printf '%s\n' "$block" >"$run_dir/block.tmp"
+    mv -f "$run_dir/block.tmp" "$run_dir/block"
+  else
+    echo "rex-delegate: Rex's reply named no block; the tab will record it when it starts" >&2
+  fi
+  place_after_parent "$(printf '%s\n' "$out" | jq -r '.window_id')" 2>/dev/null || true
+  printf '%s\n' "$run_dir"
+}
+
+# Record the exit status for wait, even when the run is interrupted.
+finish() {
+  local status=$1
+  printf '%s\n' "$status" >"$run_dir/exit.tmp"
+  mv -f "$run_dir/exit.tmp" "$run_dir/exit"
+  if [ "$status" -eq 0 ]; then
+    report_status "done" "$title"
+  else
+    report_status error "$title (exit $status)"
+  fi
+  echo
+  echo "rex-delegate: $agent exited $status"
+  # REX_BLOCK here is the delegate's own tab, which Rex set when it opened.
+  if [ "$status" -eq 0 ] && [ -f "$run_dir/close" ]; then
+    rex block close "$REX_BLOCK" >/dev/null 2>&1 || true
+  fi
+}
+
+# Print the process IDs below $1, deepest last.
+descendants() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null || true); do
+    echo "$child"
+    descendants "$child"
+  done
+}
+
+alive() {
+  local pid
+  for pid in "$@"; do
+    if kill -0 "$pid" 2>/dev/null; then return 0; fi
+  done
+  return 1
+}
+
+# Stop the agent and everything it started, then exit with status $1. A trap
+# runs only between commands, which is why the agent runs in the background.
+stop() {
+  local pids
+  trap '' INT TERM HUP
+  if [ -n "$agent_pid" ]; then
+    # shellcheck disable=SC2207 # process IDs
+    pids=("$agent_pid" $(descendants "$agent_pid"))
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      alive "${pids[@]}" || break
+      sleep 0.5
+    done
+    kill -KILL "${pids[@]}" 2>/dev/null || true
+    wait "$agent_pid" 2>/dev/null || true
+  fi
+  exit "$1"
+}
+
+run_agent() {
+  local workdir=$1 model effort
+  local args=()
+  model=$(cat "$run_dir/model")
+  effort=$(cat "$run_dir/effort")
+  case $agent in
+    claude)
+      if [ -n "$model" ]; then args+=(--model "$model"); fi
+      if [ -n "$effort" ]; then args+=(--effort "$effort"); fi
+      claude -p --permission-mode auto --permission-prompts none --add-dir "$run_dir" \
+        ${args[@]+"${args[@]}"} <"$run_dir/prompt.md" | tee "$run_dir/result.md"
+      ;;
+    codex)
+      if [ -n "$model" ]; then args+=(-m "$model"); fi
+      if [ -n "$effort" ]; then args+=(-c "model_reasoning_effort=\"$effort\""); fi
+      codex exec -C "$workdir" -s workspace-write --add-dir "$run_dir" --skip-git-repo-check \
+        ${args[@]+"${args[@]}"} -o "$run_dir/result.md" - <"$run_dir/prompt.md"
+      ;;
+    pi)
+      if [ -n "$model" ]; then args+=(--model "$model"); fi
+      if [ -n "$effort" ]; then args+=(--thinking "$effort"); fi
+      pi -p ${args[@]+"${args[@]}"} "@$run_dir/prompt.md" | tee "$run_dir/result.md"
+      ;;
+  esac
+}
+
+cmd_exec() {
+  local workdir status=0
+  run_dir=$1
+  agent=$(cat "$run_dir/agent")
+  title=$(cat "$run_dir/title")
+  workdir=$(cat "$run_dir/workdir")
+  trap 'finish $?' EXIT
+  trap 'stop 130' INT
+  trap 'stop 143' TERM
+  trap 'stop 129' HUP
+  # REX_BLOCK here is this tab's own block.
+  printf '%s\n' "$REX_BLOCK" >"$run_dir/block.tmp"
+  mv -f "$run_dir/block.tmp" "$run_dir/block"
+  report_status working "$title"
+  cd -- "$workdir"
+  echo "rex-delegate: $agent in $workdir ($(cat "$run_dir/settings"))"
+  echo "rex-delegate: result -> $run_dir/result.md"
+  echo
+  run_agent "$workdir" &
+  agent_pid=$!
+  wait "$agent_pid" || status=$?
+  agent_pid=""
+  exit "$status"
+}
+
+cmd_wait() {
+  local dur="" block err="" rc=0 status workdir
+  if [ "${1:-}" = --for ]; then
+    [ $# -ge 2 ] || usage
+    dur=$2
+    shift 2
+  fi
+  [ $# -eq 1 ] || usage
+  run_dir=${1%/}
+  block=$(cat "$run_dir/block" 2>/dev/null) && [ -n "$block" ] ||
+    die "not a run directory, or its tab never started: $run_dir"
+  if [ ! -f "$run_dir/exit" ]; then
+    if [ -n "$dur" ]; then
+      err=$(rex wait -s "$block" --for "$dur" "$block" 2>&1 >/dev/null) || rc=$?
+    else
+      err=$(rex wait -s "$block" "$block" 2>&1 >/dev/null) || rc=$?
+    fi
+  fi
+  if [ ! -f "$run_dir/exit" ]; then
+    case $err in
+      *"timed out"*)
+        echo "rex-delegate: still running (block $block)" >&2
+        exit 124
+        ;;
+    esac
+    # A closed tab ends rex wait before the run has stopped its agent and
+    # recorded its status, which takes up to about 5 seconds.
+    for _ in $(seq 20); do
+      [ ! -f "$run_dir/exit" ] || break
+      sleep 0.5
+    done
+  fi
+  if [ ! -f "$run_dir/exit" ]; then
+    [ -z "$err" ] || echo "$err" >&2
+    die "no result recorded; rex wait exited $rc (block $block)"
+  fi
+
+  status=$(cat "$run_dir/exit")
+  workdir=$(cat "$run_dir/workdir")
+  echo "agent: $(cat "$run_dir/agent")  exit: $status  task: $(cat "$run_dir/title")"
+  cat "$run_dir/settings"
+  echo "workdir: $workdir"
+  if [ -d "$run_dir/worktree" ]; then
+    git -C "$run_dir/worktree" status --short >"$run_dir/changes" 2>/dev/null || true
+    echo "changes:"
+    show "$changes_lines" "$run_dir/changes"
+    git -C "$run_dir/worktree" log --oneline "$(cat "$run_dir/base")..HEAD" >"$run_dir/commits" 2>/dev/null || true
+    if [ -s "$run_dir/commits" ]; then
+      echo "commits:"
+      show "$changes_lines" "$run_dir/commits"
+    fi
+  fi
+  if [ -f "$run_dir/report.md" ]; then echo "report: $run_dir/report.md"; fi
+  echo "---"
+  if [ -f "$run_dir/result.md" ]; then show "$result_lines" "$run_dir/result.md"; fi
+}
+
+case ${1:-} in
+  run) shift; cmd_run "$@" ;;
+  wait) shift; cmd_wait "$@" ;;
+  defaults) shift; cmd_defaults "$@" ;;
+  __exec) shift; cmd_exec "$@" ;;
+  *) usage ;;
+esac
