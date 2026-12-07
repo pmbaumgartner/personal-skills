@@ -630,6 +630,45 @@ describe('check --mutant with a stub bend', () => {
     assert.equal(check().code, 0, 'the real model still agrees with the code');
   });
 
+  test('control uses fresh source, runs once, and preserves case selection and generation parameters', () => {
+    const {base, check} = setup();
+    const compiled = path.join(base, 'c/model/model.mjs');
+    fs.writeFileSync(compiled, 'export default {cap: 99};');
+    const contract = path.join(base, 'c/contract.mjs');
+    fs.writeFileSync(contract, fs.readFileSync(contract, 'utf8').replace(
+      "export const cases = () => [['fill', [{add: 4}, {add: 4}, {add: 4}]]];",
+      `export const cases = ({seed, random}) => {
+        if (seed !== 7 || random !== 3) throw Error('wrong generation parameters');
+        return [['fill', [{add: 4}, {add: 4}, {add: 4}]], ['excluded', [{add: 99}]]];
+      };`));
+    const stub = path.join(base, 'bend');
+    fs.appendFileSync(stub, `\nfs.appendFileSync(${JSON.stringify(path.join(base, 'builds'))}, 'build\\n');\n`);
+    const r = check('--seed', '7', '--random', '3', '--case', 'fill',
+      '--mutant', 'cap: 10', 'cap: 12', '--mutant', 'cap: 10', 'cap: 11');
+    assert.equal(r.code, 0, r.out);
+    assert.equal((r.out.match(/CAUGHT mutant/g) ?? []).length, 2);
+    assert.doesNotMatch(r.out, /excluded/);
+    assert.equal(fs.readFileSync(path.join(base, 'builds'), 'utf8'), 'build\nbuild\nbuild\n');
+    assert.equal(fs.readFileSync(compiled, 'utf8'), 'export default {cap: 99};');
+  });
+
+  test('a failing control stops scoring, and control setup errors remain exit 2', () => {
+    const {base, check} = setup();
+    const source = path.join(base, 'c/model/Model.bend');
+    fs.writeFileSync(source, 'export default {cap: 9};');
+    let r = check('--mutant', 'cap: 9', 'cap: 12');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /--case/);
+    assert.doesNotMatch(r.out, /CAUGHT|MISSED|INVALID/);
+    fs.writeFileSync(source, 'TYPEERR');
+    r = check('--mutant', 'TYPEERR', 'export default {cap: 12};');
+    assert.equal(r.code, 2, r.out);
+    fs.writeFileSync(source, 'export default {cap: 10};');
+    r = check('--case', 'unknown', '--mutant', 'cap: 10', 'cap: 12');
+    assert.equal(r.code, 2, r.out);
+    assert.doesNotMatch(r.out, /CAUGHT|MISSED|INVALID/);
+  });
+
   test('a bridge that ignores CONTRACTCHECK_MODEL, --variant or --outdir with --mutant are setup errors', () => {
     const {base, check} = setup();
     for (const extra of [['--variant', 'correct'], ['--outdir', 'r']]) {
@@ -651,4 +690,40 @@ test('doctor reports what can run, and exits 2 when a need is not met', () => {
   assert.match(out, /can run existing contracts \(check, replay, faults\): yes/);
   ({code, out} = cli(['doctor', '--need', 'prove'], {env: {BEND: '/nonexistent/bend'}}));
   assert.equal(code, 2, out);
+});
+
+test('all-rows replay uses the first divergent step, while default follows recorded row', t => {
+  const dir = tmpdir();
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  write(dir, {
+    'contract.mjs': `export const name = 'review';
+export const code = {variants: ['correct'], make: () => ({apply() {}, observe: () => ({a: {v: 0}, b: {v: 0}})})};
+export const model = () => [[{a: {v: 1}, b: {v: 2}}, {a: {v: 3}, b: {v: 4}}]];
+export const cases = () => [];`,
+    'replay.json': JSON.stringify({contract: 'review', case: 'rows', variant: 'correct', events: [1],
+                                  difference: {key: 'b', field: 'v'}}),
+  });
+  const args = ['replay', '--contract', dir, path.join(dir, 'replay.json')];
+  const normal = cli(args), all = cli([...args, '--all-rows']);
+  assert.equal(normal.code, 1, normal.out);
+  assert.doesNotMatch(normal.out, /row a/);
+  assert.match(normal.out, /row b/);
+  assert.equal(all.code, 1, all.out);
+  assert.match(all.out, /row a, after 0/);
+  assert.match(all.out, /row b, after 0/);
+  assert.doesNotMatch(all.out, /after 1|model 3|model 4/);
+});
+
+test('doctor suggests local Bend without replacing an explicit override', t => {
+  const base = tmpdir();
+  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  fs.mkdirSync(path.join(base, 'bin'));
+  const local = stubBend(path.join(base, 'bin'));
+  const env = {PATH: '', BEND: undefined, BEND_HOME: base};
+  const run = cli(['doctor'], {env});
+  assert.equal(run.code, 0, run.out);
+  assert.ok(run.out.includes(`BEND='${local}'`), run.out);
+  assert.doesNotMatch(run.out, /Install:/);
+  const explicit = cli(['doctor'], {env: {...env, BEND: '/explicit/missing'}});
+  assert.doesNotMatch(explicit.out, new RegExp(local));
 });

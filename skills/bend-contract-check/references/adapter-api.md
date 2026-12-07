@@ -139,9 +139,14 @@ The first `uv run` creates `.venv` and can take a minute: run the harness comman
 
 - Add the crate under test to `Cargo.toml` as a path dependency, and copy the repo's
   `Cargo.lock` next to it so the same dependency versions resolve (with `--offline` too).
-- Build it once before `check` (`cargo build --release --manifest-path harness/Cargo.toml`)
-  and point `code.command` at the binary. A first build inside `check` can exceed the
-  request timeout.
+- If the crate is binary-only, prefer driving its command or protocol when that reaches
+  the rule. Otherwise a harness crate can include existing modules with `#[path = "…"] mod …;`
+  instead of copying code or adding a library target. Match the application's dependency
+  features. If you compile those modules with test-only hooks, record what differs from a
+  production build and which entry point the check actually drives.
+- Build before `check` (`cargo build --release --manifest-path harness/Cargo.toml`) and
+  rebuild after changing either the harness or the code under test. The runner launches
+  the configured binary; it does not rebuild it.
 - The template's `.gitignore` covers `harness/target/`.
 
 Go and others work the same way: a small program in the contract folder that imports the code
@@ -182,7 +187,10 @@ dependencies: `uv run --python 3.12 python harness.py`, `../../.venv/bin/python 
 `go run ./harness`, or a built Rust binary (see above). The runner adds nothing to that
 environment except `env`.
 
-Keep the harness thin: it only drives the real code. It must not compute the model's answers.
+Keep fixture loading and harness construction outside the exception handler for the operation
+under test. If they fail, return a protocol error, not a `<raised>` observation. The latter
+is for behavior of the application. The harness drives that behavior; it does not compute
+the model's answers.
 
 ### A value built from all events so far
 
@@ -283,8 +291,8 @@ anything else is an error (exit 2). The model files have fixed names: `model/Mod
 | Command | Purpose |
 |---|---|
 | `check --contract DIR [--variant V] [--case NAME]... [--seed S] [--random N] [--outdir DIR]` | Compare all (or named) cases. Failures with the same field and values count as one difference; up to 10 are reduced (the first case of each) and printed with how many traces show them, and each replay is written to `--outdir` as `<case>.json`. Writes nothing on PASS. |
-| `check --contract DIR --mutant OLD NEW [--mutant OLD NEW]... [--case NAME]... [--seed S] [--random N]` | Compile a copy of `Model.bend` with `OLD` replaced by `NEW` (Bend only, no kernel; `OLD` must occur exactly once, otherwise exit 2) and run the check against it through `CONTRACTCHECK_MODEL` (section 5). The real `model.mjs` is not touched. `CAUGHT` means the cases can tell the change apart; `MISSED` means they cannot; `INVALID` means it does not compile, often a variable now used twice without `+`. Each prints `CAUGHT mutant "OLD" -> "NEW"` (or `MISSED`, `INVALID`); a `CAUGHT` one is followed by the check's output, in which "model" is the mutated model. Not with `--variant` or `--outdir`. To make OLD unique, include a neighboring line: `$'case Nil{}:\n      WoAgent{}'` in zsh or bash. |
-| `replay --contract DIR FILE [--variant V]` | Rerun a saved input. |
+| `check --contract DIR --mutant OLD NEW [--mutant OLD NEW]... [--case NAME]... [--seed S] [--random N]` | First compile the unmodified source and check it on the selected cases, seed and random count. A disagreement stops scoring (exit 1); use `--case` for an agreeing subset or triage the baseline. Then compile each replacement independently and check the same selection through `CONTRACTCHECK_MODEL` (section 5). `OLD` must occur exactly once, otherwise exit 2. The real `model.mjs` is not touched. `CAUGHT` means the cases can tell the change apart; `MISSED` means they cannot; `INVALID` means it does not compile, often a variable now used twice without `+`. Each prints `CAUGHT mutant "OLD" -> "NEW"` (or `MISSED`, `INVALID`); a `CAUGHT` one is followed by the check's output, in which "model" is the mutated model. Not with `--variant` or `--outdir`. To make OLD unique, include a neighboring line: `$'case Nil{}:\n      WoAgent{}'` in zsh or bash. |
+| `replay --contract DIR FILE [--variant V] [--all-rows]` | Rerun a saved input. Use `--all-rows` to see every differing row at the first divergent step. |
 | `faults --contract DIR [--outdir DIR] [--seed S] [--random N]` | Check `correct`, then every fault: each must be caught, and each replay must pass on `correct`. Writes one replay per fault to `--outdir` (default: a new temporary folder). |
 | `list --contract DIR [--seed S] [--random N]` | Show both sides and the cases. For in-process code it lists `code.variants`; for a harness it shows the command and starts no process. |
 | `compile --contract DIR` | Compile `model/Model.bend` to `model/model.mjs` with Bend's checker. No kernel needed. Exit 2 if it does not check. |

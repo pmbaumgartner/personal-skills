@@ -16,7 +16,7 @@ import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 export const RAISED = '<raised>';
 export const MISSING = '<missing>'; // a row or field that one side does not report
 const SELF = fileURLToPath(import.meta.url);
@@ -365,13 +365,14 @@ function saveReplay(file, contract, outcome, variant, seed, random) {
   fs.writeFileSync(file, JSON.stringify(record, null, 2) + '\n');
 }
 
-async function replayCase(contract, sides, record, variant) {
+async function replayCase(contract, sides, record, variant, allRows = false) {
   if (record.contract !== contract.name) {
     throw new SetupError(`Replay file belongs to ${JSON.stringify(record.contract)}, not ${JSON.stringify(contract.name)}`);
   }
   const [want, got] = await Promise.all([sides.model([record.events]), sides.code(variant, [record.events])]);
   const found = [...differences(want[0], got[0])];
   if (found.length === 0) return {row: null, states: want[0].length};
+  if (allRows) return {row: found.filter(d => d.step === found[0].step), states: want[0].length};
   const orig = record.difference ?? {};
   return {row: sameRow(found, found.find(d => d.key === orig.key && d.field === orig.field) ?? found[0]),
           states: want[0].length};
@@ -452,13 +453,15 @@ async function cmdReplay(opts) {
   const record = JSON.parse(fs.readFileSync(opts._[0], 'utf8'));
   const variant = opts.variant ?? record.variant;
   return withContract({...opts, variant}, async (contract, sides) => {
-    const {row, states} = await replayCase(contract, sides, record, variant);
+    const {row, states} = await replayCase(contract, sides, record, variant, opts['all-rows']);
     if (!row) {
       console.log(`PASS ${record.case} (${variant}): all ${states} states agree`);
       return 0;
     }
     console.log(`FAIL ${record.case} (${variant})`);
-    printDifference(contract, row);
+    for (const key of new Set(row.map(d => d.key))) {
+      printDifference(contract, row.filter(d => d.key === key));
+    }
     return 1;
   });
 }
@@ -533,11 +536,11 @@ function readSource(dir, mutants) {
 
 // A copy of the model folder in a fresh temporary folder, with one edit to Model.bend.
 // The caller removes root.
-function mutatedCopy(dir, source, [oldText, newText]) {
+function mutatedCopy(dir, source, edit) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contractcheck-mutant-'));
   const copy = path.join(root, 'model');
   fs.cpSync(dir, copy, {recursive: true});
-  fs.writeFileSync(path.join(copy, SOURCE), source.replace(oldText, () => newText));
+  fs.writeFileSync(path.join(copy, SOURCE), edit ? source.replace(edit[0], () => edit[1]) : source);
   return {root, copy};
 }
 
@@ -555,6 +558,28 @@ async function checkMutants(opts) {
       'Otherwise every run checks the real model and every mutant is falsely MISSED');
   }
   const source = readSource(dir, opts.mutant);
+  const args = ['check', '--contract', opts.contract, '--seed', String(opts.seed), '--random', String(opts.random),
+                ...opts.case.flatMap(name => ['--case', name])];
+  const runCheck = compiled => {
+    const run = spawnSync(process.execPath, [SELF, ...args],
+      {encoding: 'utf8', env: {...process.env, CONTRACTCHECK_MODEL: pathToFileURL(compiled).href}});
+    return {status: run.status, text: ((run.stdout ?? '') + (run.stderr ?? '')).trim()};
+  };
+  const control = mutatedCopy(dir, source);
+  try {
+    const compiled = path.join(control.copy, COMPILED);
+    const built = runBend([path.join(control.copy, SOURCE), '-o', compiled], control.copy);
+    if (built.status !== 0) throw new SetupError(`${SOURCE} does not compile:\n${bendNoise(built.text)}`);
+    const run = runCheck(compiled);
+    if (run.status === 1) {
+      console.log(`FAIL control: correct variant disagrees with unmodified ${SOURCE}; fix that first. Narrow with --case.\n${run.text}`);
+      return 1;
+    }
+    if (run.status !== 0) throw new SetupError(`control check did not run:\n${run.text}`);
+    console.log(`PASS control: correct variant agrees with unmodified ${SOURCE}`);
+  } finally {
+    fs.rmSync(control.root, {recursive: true, force: true});
+  }
   const outcomes = [];
   for (const mutant of opts.mutant) {
     const {root, copy} = mutatedCopy(dir, source, mutant);
@@ -566,18 +591,15 @@ async function checkMutants(opts) {
         console.log(`INVALID ${mutantLabel(mutant)}: it does not compile\n${bendNoise(built.text)}`);
         continue;
       }
-      const args = ['check', '--contract', opts.contract, '--seed', String(opts.seed), '--random', String(opts.random),
-                    ...opts.case.flatMap(name => ['--case', name])];
-      const run = spawnSync(process.execPath, [SELF, ...args],
-                            {encoding: 'utf8', env: {...process.env, CONTRACTCHECK_MODEL: pathToFileURL(compiled).href}});
-      const text = ((run.stdout ?? '') + (run.stderr ?? '')).trim();
+      const run = runCheck(compiled);
+      const text = run.text;
       if (run.status === 1) {
         outcomes.push('CAUGHT');
         console.log(`CAUGHT ${mutantLabel(mutant)} ("model" below is the mutated model)`);
         console.log(text.split('\n').map(line => `  ${line}`).join('\n'));
       } else if (run.status === 0) {
         outcomes.push('MISSED');
-        console.log(`MISSED ${mutantLabel(mutant)}: no case tells it apart; add cases or rows that reach it`);
+        console.log(`MISSED ${mutantLabel(mutant)}: no observable difference on the selected cases; this does not necessarily mean cases are missing`);
       } else {
         throw new SetupError(`check did not run on the mutated model:\n${text}`);
       }
@@ -737,6 +759,17 @@ function versionOf(command, args = ['--version']) {
   return ((run.stdout || run.stderr || '').trim().split('\n')[0]) || '(no version output)';
 }
 
+function missingBendHint() {
+  const install = "Install: see the skill's references/install.md. Or set BEND=/path/to/bend.";
+  if (process.env.BEND !== undefined) return install;
+  const local = path.resolve(process.env.BEND_HOME || path.join(os.homedir(), '.bend'), 'bin', 'bend');
+  try {
+    fs.accessSync(local, fs.constants.X_OK);
+    if (fs.statSync(local).isFile()) return `Found local Bend. Set BEND='${local.replaceAll("'", "'\"'\"'")}'`;
+  } catch { /* no executable local installation */ }
+  return install;
+}
+
 async function cmdDoctor(opts) {
   if (!['run', 'prove'].includes(opts.need)) throw new SetupError('--need must be run or prove');
   const major = Number(process.versions.node?.split('.')[0] ?? 0);
@@ -753,7 +786,7 @@ async function cmdDoctor(opts) {
     console.log(`ok  bend ${which(bendName)} ${bend}`);
   } else {
     console.log(`--  bend not found (${JSON.stringify(bendName)}). Needed to write a model, compile it, and check laws.`);
-    console.log("    Install: see the skill's references/install.md. Or set BEND=/path/to/bend.");
+    console.log(`    ${missingBendHint()}`);
   }
   // Run a real verdict on an empty file: the only reliable test that the BendTT kernel runs here.
   // A cached kernel needs no Lean; building one (about 35 s, once) needs Lean v4.34.0.
@@ -877,7 +910,7 @@ const COMMANDS = {
           spec: {contract: {}, variant: {}, case: {repeat: true}, ...CASES, outdir: {}, mutant: {repeat: true, arity: 2}},
           help: ['check --contract DIR [--variant V] [--case NAME]... [--seed S] [--random N] [--outdir DIR]',
                  'check --contract DIR --mutant OLD NEW [--mutant OLD NEW]... [--case NAME]... [--seed S] [--random N]']},
-  replay: {run: cmdReplay, args: 1, spec: {contract: {}, variant: {}}, help: ['replay --contract DIR FILE [--variant V]']},
+  replay: {run: cmdReplay, args: 1, spec: {contract: {}, variant: {}, 'all-rows': {type: 'flag'}}, help: ['replay --contract DIR FILE [--variant V] [--all-rows]']},
   faults: {run: cmdFaults, spec: {contract: {}, outdir: {}, ...CASES},
            help: ['faults --contract DIR [--outdir DIR] [--seed S] [--random N]']},
   list: {run: cmdList, spec: {contract: {}, ...CASES}, help: ['list --contract DIR [--seed S] [--random N]']},

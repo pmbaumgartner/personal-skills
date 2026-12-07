@@ -1,7 +1,9 @@
 # Installing Bend and Lean, locally and without telemetry
 
-Read this when `contractcheck doctor` reports that `bend` or the kernel is missing. Running existing
-contracts (`check`, `replay`, `faults`) needs only Node; none of this is needed for that.
+Read this when `contractcheck doctor` reports that `bend` or the kernel is missing. If it
+prints a `BEND=…` override for an existing install, use that before installing anything.
+Running an already compiled contract needs Node and the application's runtime, not Bend;
+`check --mutant` is the exception because it compiles the control and the edits.
 
 `contractcheck` below is shorthand, not an installed command: it stands for
 `node <skill>/scripts/contractcheck.mjs`, or `node contracts/contractcheck.mjs` once Keep has
@@ -25,8 +27,8 @@ Bun's documentation. Recheck after an upgrade.
 
 | Task | Needs |
 |---|---|
-| `check`, `replay`, `faults` | Node 18+ (and the application's runtime for a harness) |
-| Write, check (`--check-only`) and compile a model | Bend |
+| Ordinary `check`, `replay`, `faults` | Node 18+ (and the application's runtime for a harness) |
+| Compile a model or run `check --mutant` | Bend in addition to the check's runtime |
 | Prove laws (`bend --verdict`, `contractcheck verify-model`) | Bend and a built BendTT kernel |
 | Build the kernel | Lean v4.34.0, **once** |
 

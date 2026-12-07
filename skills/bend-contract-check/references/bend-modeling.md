@@ -113,7 +113,26 @@ If your Bend version differs, run `bend guide` and trust it over this file.
 
 ## 3. Model patterns
 
-From `Model.bend` [checked], except where marked [tested].
+Start by compiling one transition. For example, this model keeps the highest revision seen
+so far [tested]. The list parameter shrinks on each call. The comparison is computed, so
+pass it to a helper that matches a parameter rather than writing `match Nat.is_gt(...):`.
+
+```bend
+import Base
+
+def choose_rev(take: Bool, next: Nat, current: Nat) -> Nat:
+  match take:
+    case True{}: next
+    case False{}: current
+
+def latest_rev(revs: List<&2, Nat>, +current: Nat) -> Nat:
+  match revs:
+    case Nil{}: current
+    case Con{+rev, rest}:
+      latest_rev(rest, choose_rev(Nat.is_gt(rev, current), rev, current))
+```
+
+Other patterns from `Model.bend` [checked], except where marked [tested]:
 
 - **State as a fold over history.** `latest(history, current)` walks a `List<&2, Frame>` and
   keeps the accepted frame. The bridge passes the prefix of events for each step, so the model

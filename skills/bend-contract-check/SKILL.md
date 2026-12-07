@@ -2,7 +2,7 @@
 name: bend-contract-check
 description: Sketch a quick check of one behavior in an existing codebase (a function, component, submodule, feature or program) against a small independent Bend model. The runner drives the real code and the compiled model through the same events, compares them after every event on many traces, and reduces each disagreement to a short JSON replay. Proving the model's laws with the BendTT kernel and keeping the check in CI are optional later steps. The code under test can be in any language and is not changed. Use when the user wants to check a rule, state machine, ordering, precedence, time or boundary logic, or a reported bug against an independent model; asks for model checking, differential testing or formal verification of specific logic; or mentions Bend, BendTT or contractcheck. Not for ordinary unit tests or general code review.
 metadata:
-  version: "0.8.0"
+  version: "0.9.0"
   bend-version: "2.0.40"
   lean-version: "4.34.0"
 disable-model-invocation: true
@@ -29,8 +29,9 @@ user wants them.
 `<skill>/scripts/contractcheck.mjs` (Node 18+ or Bun, no packages). `contractcheck` below is
 shorthand, not an installed command: it stands for `node <skill>/scripts/contractcheck.mjs`, or
 `node contracts/contractcheck.mjs` once Keep has copied the runner into the repo. Type the full
-command each time; a shell alias does not last from one command to the next. Commands that the
-runner prints are already complete.
+command each time; a shell alias does not last from one command to the next. Run examples
+that use `contracts/` paths from the repository root. Commands that the runner prints are
+already complete.
 
 ## Say what the result is
 
@@ -47,10 +48,11 @@ Run `contractcheck doctor`. It reports which steps can run here. The Sketch need
 Bend 2.0.40, and the application's own runtime when the code is not JavaScript. Prove also
 needs the BendTT kernel, which Bend builds once with Lean v4.34.0.
 
-If Bend or the kernel is missing, tell the user and point to `references/install.md` (local
-install, telemetry off). Without Bend you can still write the claim, the model source, the
-harness and the cases, but you cannot compile or check. Do not hand-write `model.mjs`. A
-hand-written JavaScript reference is a plain differential test: offer it only by that name.
+If `doctor` finds Bend off `PATH`, use the `BEND` override it prints. If Bend or the kernel
+is missing, point to `references/install.md` (local install, telemetry off). Without Bend
+you can run an already compiled check, but you cannot compile a new model. Do not hand-write
+`model.mjs`. A hand-written JavaScript reference is a plain differential test: offer it only
+by that name.
 
 If a command fails in a way that looks like a tool problem, run the self-test:
 `node --test <skill>/tests/contractcheck.test.mjs` (about 10 s; it also runs the complete
@@ -97,6 +99,10 @@ Read `references/bend-modeling.md` and the checked example
 - Values that the application computes never enter the model. Fixed inputs (a config, a
   timetable, an epoch origin) come from fixtures or the claim.
 
+Compile the first transition before writing the rest of the model.
+`references/bend-modeling.md` §3 starts with a complete, compilable fold. Compile again
+after changing the source; `check` runs the compiled file.
+
 ```sh
 contractcheck compile --contract contracts/<name>    # model/Model.bend -> model/model.mjs; no kernel needed
 ```
@@ -117,10 +123,18 @@ contractcheck compile --contract contracts/<name>    # model/Model.bend -> model
 ### 5. Write the cases
 
 Write `cases()` in `contract.mjs`. Cases are lists of JSON events, whatever the application's
-language. Start with a recorded incident or the edge cases the claim names (empty input, ties,
-the boundary itself), and add seeded random sequences from the `rng` that the runner passes in.
-When order matters, add every pair of a few representative events, in both orders. The runner
-compares every prefix, so a wrong answer in the middle of a sequence fails too.
+language. Start with one named, known-valid case that reaches the real entry point and
+produces a meaningful row. Run it through the actual runner before generating the corpus:
+
+```sh
+contractcheck check --contract contracts/<name> --case <name-of-case> --outdir contracts/<name>/replays/open
+```
+
+If it fails, check that the harness loaded its fixtures from its configured working directory
+and reached the intended call. A setup failure is not an application rejection; if setup is
+sound, keep the disagreement and triage it in step 6. Then add incidents, boundaries and
+seeded random sequences from `rng`. When order matters, try representative pairs in both
+orders. The runner compares every prefix, so a wrong answer in the middle fails too.
 
 ### 6. Check and triage
 
@@ -143,11 +157,12 @@ and run the check against it (Bend only, no kernel; the real `model.mjs` is not 
 contractcheck check --contract contracts/<name> --mutant "Nat.is_gt(t, s)" "Nat.is_ge(t, s)"
 ```
 
-`CAUGHT` is the good result. `MISSED` means no case reaches that rule: add cases or rows. Aim
-one mutant at each rule in the claim. If no mutant can reach a rule, report that rule and say
-why (for example, no row shows a difference). The text you replace must occur exactly once in
-the model; `references/adapter-api.md` section 8 shows how to include a neighboring line, and
-what `INVALID` means.
+The unmodified model must agree on the same cases first. If it doesn't, triage the failure
+or select agreeing controls with `--case`; report which cases you used. Each `--mutant`
+is a separate edit. Aim one at each claimed rule. `CAUGHT` means the observations distinguish
+it; `MISSED` means they don't. Look for a missing case or row, but if the edit is equivalent
+on the claimed domain, choose a different edit rather than adding redundant cases.
+`references/adapter-api.md` §8 covers unique replacement text and `INVALID` edits.
 
 For each failure, open the replay and decide which side is wrong, with evidence:
 
@@ -167,23 +182,25 @@ Never change the model only to make a check pass: that turns a found bug into a 
 
 ### 7. Report
 
-Copy numbers from the output.
+Lead a failure report with what went wrong for the caller, the replay that shows it, and
+what you recommend. Group symptoms by cause when the evidence supports it; the runner counts
+distinct differences, not bugs. If the first row shows only a symptom, `replay --all-rows`
+shows all differing rows at the first divergent step. A recommendation is not permission to edit.
 
 ```markdown
 ## Contract check: <title>
 Verdict: PASS | FAIL (application) | FAIL (model or claim) | BLOCKED (<what is missing>)
 Claim: <one sentence>
 
+- On failure: <caller-visible consequence>; <replay path and model/code difference>;
+  <cause, if established>; <recommended action and supporting evidence>.
 - Checked by execution: <the PASS or FAIL line, verbatim>.
-- Can fail (model mutants):
-  - <rule>: <old> -> <new>: CAUGHT | MISSED
-  - Rules no mutant can reach: none | <rule>, because <why>
-- Failures: none | <replay path>: <row>.<field>, model <x>, code <y>; wrong side: <which>,
-  because <evidence>; <open | fixed in the model, claim changed because <source>>.
+- Coverage: <requested rule> → <named case and entry point> → <mutant and result, or why none>.
+  Mark omitted rules **not checked**. Keep separate smoke checks out of differential totals.
 - Open questions: none | <question, the reading picked, replay>.
 - Not covered: <bridge choices>; out of scope: <items>.
 - Proven: nothing (Sketch) | <n> laws; law mutants: <old> -> <new>: CAUGHT | MISSED (Prove).
-- Next: <Prove or Keep, and why; or nothing>.
+- Next: <decision or fix needing approval, Prove or Keep if useful, or nothing>.
 - Files added: <list>. Application files changed: none.
 ```
 
