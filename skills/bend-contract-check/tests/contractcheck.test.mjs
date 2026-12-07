@@ -8,13 +8,14 @@ import os from 'node:os';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {MISSING, RAISED, differences, drive, makeRng, reduceFailure, same} from '../scripts/contractcheck.mjs';
+import {MISSING, RAISED, differences, drive, findBend, makeRng, reduceFailure, same} from '../scripts/contractcheck.mjs';
 
 const SKILL = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const RUNNER = path.join(SKILL, 'scripts', 'contractcheck.mjs');
 const TRANSIT = path.join(SKILL, 'examples', 'transit');
 const HAS_PYTHON = spawnSync('python3', ['--version']).status === 0;
-const HAS_BEND = spawnSync(process.env.BEND || 'bend', ['version']).status === 0;
+const BEND = findBend();
+const HAS_BEND = BEND !== null && spawnSync(BEND, ['version']).status === 0;
 
 function cli(args, {cwd, env} = {}) {
   const run = spawnSync(process.execPath, [RUNNER, ...args.map(String)],

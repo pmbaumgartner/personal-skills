@@ -86,9 +86,9 @@ let them choose. `references/slices.md` has examples and how to find the entry p
 contractcheck init --repo <repo> --name <snake_name> --harness python|js|rust|command
 ```
 
-`init` creates `<repo>/contracts/<name>/` with `CONTRACT.md`, `contract.mjs` and `model/`, plus a
-harness for the language of the code under test (`js` drives it in-process with `code.make()`;
-`command` is any other language). It never touches application code or existing files.
+`init` creates `<repo>/contracts/<name>/` with `CONTRACT.md`, `contract.mjs`, `cases.mjs` and
+`model/`, plus a harness for the language of the code under test (`js` drives it in-process with
+`code.make()`; `command` is any other language). It never touches application code or existing files.
 A sketch is throwaway until the user asks for Keep. For a throwaway sketch, pass
 `--contracts-dir` a git-ignored folder, use that folder in place of `contracts/` below, and
 list it in the report so the user can delete it.
@@ -154,7 +154,7 @@ contractcheck compile --contract contracts/<name>    # model/Model.bend -> model
 
 ### 5. Write the cases
 
-Write `cases()` in `contract.mjs`. Cases are lists of JSON events, whatever the application's
+Write `cases()` in `cases.mjs`. Cases are lists of JSON events, whatever the application's
 language. Start with one named, known-valid case that reaches the real entry point and
 produces a meaningful row. Inspect it before you write any generated cases (gate 3):
 

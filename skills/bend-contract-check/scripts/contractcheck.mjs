@@ -286,12 +286,9 @@ async function openSides(contract, dir) {
       const proc = start(contract.model, 'model process');
       model = traces => proc.request({traces});
     }
-    const checked = (label, fn) => async (...args) => {
-      const traces = args.at(-1);
-      const lengths = traces.map(events => events.length + 1);
-      const out = await fn(...args);
-      if (!Array.isArray(out) || out.length !== traces.length) {
-        throw new SetupError(`${label} returned ${Array.isArray(out) ? out.length : typeof out} results for ${traces.length} traces`);
+    const validate = (label, out, lengths) => {
+      if (!Array.isArray(out) || out.length !== lengths.length) {
+        throw new SetupError(`${label} returned ${Array.isArray(out) ? out.length : typeof out} results for ${lengths.length} traces`);
       }
       for (let i = 0; i < out.length; i++) {
         if (!Array.isArray(out[i]) || out[i].length !== lengths[i]) {
@@ -300,7 +297,14 @@ async function openSides(contract, dir) {
       }
       return out;
     };
-    return {variants, code: checked('code', code), model: checked('model', model), close};
+    const run = (variant, traces) => {
+      const lengths = traces.map(events => events.length + 1);
+      return Promise.all([
+        model(traces).then(out => validate('model', out, lengths)),
+        code(variant, traces).then(out => validate('code', out, lengths)),
+      ]);
+    };
+    return {variants, run, close};
   } catch (error) {
     await close();
     throw error;
@@ -319,7 +323,9 @@ const describeRow = (contract, key) => {
 // The replay file name of a case (or a fault variant).
 const replayName = name => name.replace(/[^\w.-]+/g, '-');
 
-async function selectCases(contract, seed, random, only = []) {
+const selection = ({seed, random, case: only}) => ({seed, random, only});
+
+async function selectCases(contract, {seed, random, only = []}) {
   const cases = await contract.cases({seed, random, rng: makeRng(seed)});
   if (!Array.isArray(cases)) throw new SetupError('cases() must return an array of [name, events] pairs');
   if (cases.length === 0) throw new SetupError('cases() returned no cases; a check of nothing proves nothing');
@@ -343,18 +349,18 @@ async function selectCases(contract, seed, random, only = []) {
 
 // Check every case. Failures with the same field and values count as one difference (the same
 // rule failing on another row is usually the same bug); the first case of each is reduced.
-// `all: false` stops at the first failure (faults only needs one).
+// A limit of one stops at the first failure (faults only needs one).
 const MAX_GROUPS = 10;
 
-async function check(contract, sides, variant, seed, random, only, {all = false} = {}) {
-  const cases = await selectCases(contract, seed, random, only);
+async function check(contract, sides, variant, selection, maxGroups) {
+  const cases = await selectCases(contract, selection);
   const shrink = contract.shrink ?? (() => []);
   const tally = {passed: true, traces: 0, failed: 0, states: 0, rows: 0, unreduced: 0};
   const groups = new Map();
   for (let start = 0; start < cases.length; start += 32) {
     const batch = cases.slice(start, start + 32);
     const traces = batch.map(([, events]) => events);
-    const [want, got] = await Promise.all([sides.model(traces), sides.code(variant, traces)]);
+    const [want, got] = await sides.run(variant, traces);
     for (let i = 0; i < batch.length; i++) {
       tally.traces++;
       tally.states += want[i].length;
@@ -364,9 +370,9 @@ async function check(contract, sides, variant, seed, random, only, {all = false}
       tally.failed++;
       const id = JSON.stringify([first.field, first.model, first.code]);
       if (groups.has(id)) { groups.get(id).others++; continue; }
-      if (groups.size >= MAX_GROUPS) { tally.unreduced++; continue; }
+      if (groups.size >= maxGroups) { tally.unreduced++; continue; }
       const compare = async candidate => {
-        const [w, g] = await Promise.all([sides.model([candidate]), sides.code(variant, [candidate])]);
+        const [w, g] = await sides.run(variant, [candidate]);
         return differences(w[0], g[0]);
       };
       const [name, events] = batch[i];
@@ -374,7 +380,7 @@ async function check(contract, sides, variant, seed, random, only, {all = false}
       const found = [...await compare(trace)];
       const row = sameRow(found, found.find(d => sameDifference(d, first)));
       const failure = {case: name, original: events.length, trace, difference: row[0], row, others: 0};
-      if (!all) return {...tally, passed: false, failures: [failure]};
+      if (maxGroups === 1) return {...tally, passed: false, failures: [failure]};
       groups.set(id, failure);
     }
   }
@@ -392,7 +398,7 @@ async function replayCase(contract, sides, record, variant, allRows = false) {
   if (record.contract !== contract.name) {
     throw new SetupError(`Replay file belongs to ${JSON.stringify(record.contract)}, not ${JSON.stringify(contract.name)}`);
   }
-  const [want, got] = await Promise.all([sides.model([record.events]), sides.code(variant, [record.events])]);
+  const [want, got] = await sides.run(variant, [record.events]);
   const found = [...differences(want[0], got[0])];
   if (found.length === 0) return {row: null, states: want[0].length};
   if (allRows) return {row: found.filter(d => d.step === found[0].step), states: want[0].length};
@@ -445,7 +451,7 @@ async function cmdCheck(opts) {
   }
   return withContract(opts, async (contract, sides) => {
     const variant = opts.variant ?? 'correct';
-    const out = await check(contract, sides, variant, opts.seed, opts.random, opts.case, {all: true});
+    const out = await check(contract, sides, variant, selection(opts), MAX_GROUPS);
     if (out.passed) {
       console.log(`PASS ${contract.name}, ${variant}: ${out.traces} traces, ${out.states} observed states, ` +
                   `${out.rows} row comparisons (seed ${opts.seed}, random ${opts.random})`);
@@ -475,9 +481,9 @@ async function cmdCheck(opts) {
 async function cmdInspect(opts) {
   if (opts.case.length !== 1) throw new SetupError('inspect requires exactly one --case NAME');
   return withContract(opts, async (contract, sides) => {
-    const [[name, events]] = await selectCases(contract, opts.seed, opts.random, opts.case);
+    const [[name, events]] = await selectCases(contract, selection(opts));
     const variant = opts.variant ?? 'correct';
-    const [want, got] = await Promise.all([sides.model([events]), sides.code(variant, [events])]);
+    const [want, got] = await sides.run(variant, [events]);
     const differs = !differences(want[0], got[0]).next().done;
     const steps = want[0].map((model, step) => ({
       step, ...(step ? {event: events[step - 1]} : {}), model, code: got[0][step],
@@ -508,7 +514,7 @@ async function cmdFaults(opts) {
   return withContract(opts, async (contract, sides) => {
     const faults = sides.variants.filter(v => v !== 'correct');
     if (faults.length === 0) throw new SetupError("No faults: the code reports no variant besides 'correct'");
-    const base = await check(contract, sides, 'correct', opts.seed, opts.random);
+    const base = await check(contract, sides, 'correct', selection(opts), 1);
     if (!base.passed) {
       console.log(`FAIL ${contract.name}: the correct variant disagrees with the model; fix that first`);
       printDifference(contract, base.failures[0].row);
@@ -519,7 +525,7 @@ async function cmdFaults(opts) {
     const outdir = opts.outdir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'contractcheck-faults-'));
     let healthy = true;
     for (const variant of faults) {
-      const result = await check(contract, sides, variant, opts.seed, opts.random);
+      const result = await check(contract, sides, variant, selection(opts), 1);
       if (result.passed) {
         healthy = false;
         console.log(`MISSED ${variant}: no case reaches this fault. Add cases or observables.`);
@@ -541,7 +547,7 @@ async function cmdFaults(opts) {
 // Needs no process: a harness's variants are not asked for here.
 async function cmdList(opts) {
   const contract = await loadContract(contractDir(opts));
-  const cases = await selectCases(contract, opts.seed, opts.random);
+  const cases = await selectCases(contract, selection(opts));
   const {code, model} = contract;
   console.log(`contract: ${contract.name}`);
   console.log(`code: ${typeof code.make === 'function' ? `in-process make(), variants ${code.variants.join(', ')}`
@@ -572,24 +578,36 @@ function readSource(dir, mutants) {
   return text;
 }
 
-// A copy of the model folder in a fresh temporary folder, with one edit to Model.bend.
-// The caller removes root.
-function mutatedCopy(dir, source, edit) {
+// A copy of the model folder in a fresh temporary folder, with an optional edit to Model.bend.
+function withModelCopy(dir, source, edit, fn) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contractcheck-mutant-'));
-  const copy = path.join(root, 'model');
-  fs.cpSync(dir, copy, {recursive: true});
-  fs.writeFileSync(path.join(copy, SOURCE), edit ? source.replace(edit[0], () => edit[1]) : source);
-  return {root, copy};
+  try {
+    const copy = path.join(root, 'model');
+    fs.cpSync(dir, copy, {recursive: true});
+    fs.writeFileSync(path.join(copy, SOURCE), edit ? source.replace(edit[0], () => edit[1]) : source);
+    return fn(copy);
+  } finally {
+    fs.rmSync(root, {recursive: true, force: true});
+  }
 }
 
 const mutantLabel = ([oldText, newText]) => `mutant ${show(oldText)} -> ${show(newText)}`;
 const mutantExit = outcomes => (outcomes.includes('INVALID') ? 2 : outcomes.includes('MISSED') ? 1 : 0);
+
+function scoreMutants(dir, source, mutants, judge) {
+  return mutantExit(mutants.map(m => withModelCopy(dir, source, m, copy => {
+    const {outcome, detail} = judge(copy);
+    console.log(`${outcome} ${mutantLabel(m)}${detail}`);
+    return outcome;
+  })));
+}
 
 // Compile each mutated Model.bend in a temporary folder and rerun check in a fresh process that
 // loads it through CONTRACTCHECK_MODEL. The contract's own model.mjs is never written.
 async function checkMutants(opts) {
   const dir = modelDir(opts);
   const bridge = path.join(dir, 'bridge.mjs');
+  // A heuristic guard against falsely MISSED mutants.
   if (!fs.existsSync(bridge) || !fs.readFileSync(bridge, 'utf8').includes('CONTRACTCHECK_MODEL')) {
     throw new SetupError(`${bridge} must load the model through CONTRACTCHECK_MODEL:\n` +
       "  const {default: model} = await import(process.env.CONTRACTCHECK_MODEL ?? './model.mjs');\n" +
@@ -603,49 +621,30 @@ async function checkMutants(opts) {
       {encoding: 'utf8', env: {...process.env, CONTRACTCHECK_MODEL: pathToFileURL(compiled).href}});
     return {status: run.status, text: ((run.stdout ?? '') + (run.stderr ?? '')).trim()};
   };
-  const control = mutatedCopy(dir, source);
-  try {
-    const compiled = path.join(control.copy, COMPILED);
-    const built = runBend([path.join(control.copy, SOURCE), '-o', compiled], control.copy);
-    if (built.status !== 0) throw new SetupError(`${SOURCE} does not compile:\n${bendNoise(built.text)}`);
-    const run = runCheck(compiled);
+  const control = withModelCopy(dir, source, null, copy => {
+    compile(copy);
+    const run = runCheck(path.join(copy, COMPILED));
     if (run.status === 1) {
       console.log(`FAIL control: correct variant disagrees with unmodified ${SOURCE}; fix that first. Narrow with --case.\n${run.text}`);
       return 1;
     }
     if (run.status !== 0) throw new SetupError(`control check did not run:\n${run.text}`);
     console.log(`PASS control: correct variant agrees with unmodified ${SOURCE}`);
-  } finally {
-    fs.rmSync(control.root, {recursive: true, force: true});
-  }
-  const outcomes = [];
-  for (const mutant of opts.mutant) {
-    const {root, copy} = mutatedCopy(dir, source, mutant);
-    try {
-      const compiled = path.join(copy, COMPILED);
-      const built = runBend([path.join(copy, SOURCE), '-o', compiled], copy);
-      if (built.status !== 0) {
-        outcomes.push('INVALID');
-        console.log(`INVALID ${mutantLabel(mutant)}: it does not compile\n${bendNoise(built.text)}`);
-        continue;
-      }
-      const run = runCheck(compiled);
-      const text = run.text;
-      if (run.status === 1) {
-        outcomes.push('CAUGHT');
-        console.log(`CAUGHT ${mutantLabel(mutant)} ("model" below is the mutated model)`);
-        console.log(text.split('\n').map(line => `  ${line}`).join('\n'));
-      } else if (run.status === 0) {
-        outcomes.push('MISSED');
-        console.log(`MISSED ${mutantLabel(mutant)}: no observable difference on the selected cases; this does not necessarily mean cases are missing`);
-      } else {
-        throw new SetupError(`check did not run on the mutated model:\n${text}`);
-      }
-    } finally {
-      fs.rmSync(root, {recursive: true, force: true});
+    return 0;
+  });
+  if (control === 1) return 1;
+  return scoreMutants(dir, source, opts.mutant, copy => {
+    const built = compile(copy, {required: false});
+    if (built.status !== 0) return {outcome: 'INVALID', detail: `: it does not compile\n${bendNoise(built.text)}`};
+    const {status, text} = runCheck(path.join(copy, COMPILED));
+    if (status === 1) {
+      return {outcome: 'CAUGHT', detail: ` ("model" below is the mutated model)\n${text.split('\n').map(line => `  ${line}`).join('\n')}`};
     }
-  }
-  return mutantExit(outcomes);
+    if (status === 0) {
+      return {outcome: 'MISSED', detail: ': no observable difference on the selected cases; this does not necessarily mean cases are missing'};
+    }
+    throw new SetupError(`check did not run on the mutated model:\n${text}`);
+  });
 }
 
 // ---------------------------------------------------------------- Bend: verify-model
@@ -664,7 +663,7 @@ function which(command) {
 
 // One lookup for every command: an explicit BEND, then PATH, then the local install from
 // references/install.md ($BEND_HOME/bin/bend, default ~/.bend/bin/bend). Returns null if none runs.
-function findBend() {
+export function findBend() {
   if (process.env.BEND) return which(process.env.BEND);
   const onPath = which('bend');
   if (onPath) return onPath;
@@ -689,18 +688,28 @@ function bendBinary() {
   return binary;
 }
 
-function runBend(args, cwd) {
-  const run = spawnSync(bendBinary(), args, {cwd, encoding: 'utf8', env: bendEnv()});
-  if (run.error) throw new SetupError(`cannot run Bend: ${run.error.message}`);
-  return {status: run.status, text: (run.stdout ?? '') + (run.stderr ?? '')};
+function runBend(args, cwd, {timeout} = {}) {
+  const run = spawnSync(bendBinary(), args, {cwd, encoding: 'utf8', timeout, env: bendEnv()});
+  return {status: run.status, text: (run.stdout ?? '') + (run.stderr ?? ''), error: run.error};
 }
 
-function verdict(dir) {
-  const {status, text} = runBend([path.join(dir, PROOF), '--verdict'], dir);
+function compile(dir, {out = path.join(dir, COMPILED), required = true} = {}) {
+  const args = [path.join(dir, SOURCE)];
+  if (out !== null) args.push('-o', out);
+  const run = runBend(args, dir);
+  if (run.error) throw new SetupError(`cannot run Bend: ${run.error.message}`);
+  if (required && run.status !== 0) throw new SetupError(`${SOURCE} does not compile:\n${bendNoise(run.text)}`);
+  return run;
+}
+
+// Never throws: callers decide what an infrastructure problem means.
+function verdict(dir, {timeout} = {}) {
+  const {status, text, error} = runBend([path.join(dir, PROOF), '--verdict'], dir, {timeout});
   // A kernel that cannot run says nothing about the laws: not a failed law, not a caught mutant.
-  const infra = text.split('\n').find(line => line.includes('BendTT infrastructure'));
-  if (infra) throw new SetupError(`the BendTT kernel cannot run (${infra.replace(/^Error:\s*/, '')}). Run doctor.`);
-  return {passed: status === 0 && text.includes(VERDICT), text};
+  const line = text.split('\n').find(line => line.includes('BendTT infrastructure'));
+  const infra = error ? new SetupError(`cannot run Bend: ${error.message}`)
+    : line ? new SetupError(`the BendTT kernel cannot run (${line.replace(/^Error:\s*/, '')}). Run doctor.`) : null;
+  return {passed: status === 0 && text.includes(VERDICT), infra, status, text};
 }
 
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -746,6 +755,7 @@ async function cmdVerifyModel(opts) {
   ok &&= !review.failed;
 
   const v = verdict(dir);
+  if (v.infra) throw v.infra;
   process.stdout.write(v.text.endsWith('\n') || !v.text ? v.text : v.text + '\n');
   if (!v.passed) {
     console.log('FAIL kernel verdict');
@@ -756,8 +766,7 @@ async function cmdVerifyModel(opts) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'contractcheck-'));
   try {
     const rebuilt = path.join(tmp, COMPILED);
-    const compiled = runBend([path.join(dir, SOURCE), '-o', rebuilt], dir);
-    if (compiled.status !== 0) throw new SetupError(`${SOURCE} does not compile:\n${bendNoise(compiled.text)}`);
+    compile(dir, {out: rebuilt});
     const shipped = path.join(dir, COMPILED);
     if (!fs.existsSync(shipped)) {
       console.log(`FAIL ${COMPILED} is missing; run compile`);
@@ -772,26 +781,16 @@ async function cmdVerifyModel(opts) {
     fs.rmSync(tmp, {recursive: true, force: true});
   }
 
-  const outcomes = [];
-  for (const mutant of opts.mutant) {
-    const {root, copy} = mutatedCopy(dir, source, mutant);
-    try {
-      // A mutant that does not type-check proves nothing about the laws.
-      if (runBend([path.join(copy, SOURCE)], copy).status !== 0) {
-        outcomes.push('INVALID');
-        console.log(`INVALID ${mutantLabel(mutant)}: the mutated model does not check; write a well-typed mutant`);
-      } else if (verdict(copy).passed) {
-        outcomes.push('MISSED');
-        console.log(`MISSED ${mutantLabel(mutant)}: no law notices this change`);
-      } else {
-        outcomes.push('CAUGHT');
-        console.log(`CAUGHT ${mutantLabel(mutant)}: a law fails on it`);
-      }
-    } finally {
-      fs.rmSync(root, {recursive: true, force: true});
+  const mutants = scoreMutants(dir, source, opts.mutant, copy => {
+    // A mutant that does not type-check proves nothing about the laws.
+    if (compile(copy, {out: null, required: false}).status !== 0) {
+      return {outcome: 'INVALID', detail: ': the mutated model does not check; write a well-typed mutant'};
     }
-  }
-  const mutants = mutantExit(outcomes);
+    const {passed, infra} = verdict(copy);
+    if (infra) throw infra;
+    return passed ? {outcome: 'MISSED', detail: ': no law notices this change'}
+      : {outcome: 'CAUGHT', detail: ': a law fails on it'};
+  });
   if (mutants === 2) return 2;
   return ok && mutants === 0 ? 0 : 1;
 }
@@ -799,10 +798,7 @@ async function cmdVerifyModel(opts) {
 async function cmdCompile(opts) {
   const dir = modelDir(opts);
   readSource(dir, []);
-  const compiled = runBend([path.join(dir, SOURCE), '-o', path.join(dir, COMPILED)], dir);
-  if (compiled.status !== 0) {
-    throw new SetupError(`${SOURCE} does not compile:\n${bendNoise(compiled.text)}`);
-  }
+  compile(dir);
   console.log(`COMPILED model/${COMPILED} from model/${SOURCE} (Bend's checker only; laws are proven by verify-model)`);
   return 0;
 }
@@ -840,10 +836,9 @@ async function cmdDoctor(opts) {
   if (bend && opts.need === 'prove') {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'contractcheck-doctor-'));
     try {
-      fs.writeFileSync(path.join(tmp, 'PROOF.bend'), 'import Base\n');
-      const run = spawnSync(bendPath, ['PROOF.bend', '--verdict'], {cwd: tmp, encoding: 'utf8', timeout: 600000, env: bendEnv()});
-      const text = (run.stdout ?? '') + (run.stderr ?? '');
-      kernel = run.status === 0 && text.includes(VERDICT) ? 'ok' : text.trim().split('\n').pop() || `exit ${run.status}`;
+      fs.writeFileSync(path.join(tmp, PROOF), 'import Base\n');
+      const {passed, status, text} = verdict(tmp, {timeout: 600000});
+      kernel = passed ? 'ok' : text.trim().split('\n').pop() || `exit ${status}`;
     } finally {
       fs.rmSync(tmp, {recursive: true, force: true});
     }
@@ -906,11 +901,9 @@ async function cmdInit(opts) {
   const exists = fs.existsSync(contractDir);
   // The sketch files and the faults file depend on the harness, which a contract does not record.
   const {harness} = opts;
-  if (harness === undefined && !exists) {
-    throw new SetupError(`give --harness ${HARNESSES.join('|')}: it picks the contract.mjs and harness templates`);
-  }
-  if (harness === undefined && opts.keep) {
-    throw new SetupError(`give the contract's --harness with --keep, so init adds the right faults file`);
+  if (harness === undefined && (!exists || opts.keep)) {
+    throw new SetupError(!exists ? `give --harness ${HARNESSES.join('|')}: it picks the contract.mjs and harness templates`
+      : "give the contract's --harness with --keep, so init adds the right faults file");
   }
   if (exists) {
     kept.push(contractDir); // an existing contract only gains the optional sets, never the sketch files
@@ -945,7 +938,7 @@ Next, from ${repo}:
   1. Write the claim in ${folder}/CONTRACT.md.
   2. Write ${folder}/model/Model.bend from the claim, then:
        ${runner} compile --contract ${folder}
-  3. Write ${folder}/model/bridge.mjs, one named case in contract.mjs${harness === 'js' ? ' and code.make()' : ' and the harness'}${build}, then inspect that case (replace NAME):
+  3. Write ${folder}/model/bridge.mjs, one named case in cases.mjs${harness === 'js' ? ' and code.make()' : ' and the harness'}${build}, then inspect that case (replace NAME):
        ${runner} inspect --contract ${folder} --case NAME
   4. Add the remaining cases and run:
        ${runner} check --contract ${folder} --outdir ${folder}/replays/open`);

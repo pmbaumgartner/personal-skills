@@ -27,7 +27,8 @@ Each side maps a batch of traces to one observation list per trace. The runner s
 
 ## 2. contract.mjs exports
 
-The contract folder holds `contract.mjs`. The runner imports it; nothing else is required.
+The runner imports `contract.mjs`. Scaffolded contracts define `cases`, `shrink`, and
+`describeRow` in `cases.mjs` and re-export them from `contract.mjs`.
 
 | Export | Required | Meaning |
 |---|---|---|
