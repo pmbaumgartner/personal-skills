@@ -11,8 +11,9 @@ Mutmut's automatic source discovery may fail on nonstandard layouts, even for `m
 source_paths = ["src/package"]
 only_mutate = ["src/package/target.py"]
 pytest_add_cli_args_test_selection = ["tests/test_target.py"]
-pytest_add_cli_args = ["-p", "no:cacheprovider"]
 ```
+
+Add pytest arguments only when needed. `-p no:cacheprovider` breaks plugins that read `config.cache`, such as pytest-memray's `limit_memory` marker.
 
 ## Package roots other than `src/`
 
@@ -34,6 +35,10 @@ Mutant names are `<module>.<mangled function>__mutmut_<n>`; methods appear as `x
 
 Before running mutants, mutmut runs the tests once with `MUTANT_UNDER_TEST=stats` and records, in the test process, which tests call each trampolined function (saved to `mutants/mutmut-stats.json`). A mutant whose function no recorded test called gets status "no tests" and is never run. Calls made only in another process (a subprocess, a forked child that exits with `os._exit`, a multiprocessing worker) are not recorded, so their functions show "no tests" although tests exercise them. Functions defined inside an `if` block at module level (for example `if sys.platform == ...:`) are not mutated at all.
 
+## Code that gets no mutants
+
+`_should_skip_node` in `mutation/file_mutation.py` skips any decorated function unless its only decorator is `@staticmethod` or `@classmethod`; this is hard-coded (checked in 3.10.0). It also skips `typing.Protocol` class bodies and decorator expressions. The functions do not appear in `results`, so only a per-function count reveals them.
+
 ## Activating one mutant by hand
 
 Run from `mutants/` with `MUTANT_UNDER_TEST=<full mutant name>` and `PYTHONPATH=<copy>/mutants/src`; run the original from the copy root with the unmutated source path. The trampoline reads the variable on each call, so it must be set before the process starts and is inherited by subprocesses. The trampoline also activates a mutant only when the function's `__module__` matches the mutant's module: code executed as `__main__` (`python -m package.module`, `python path/to/module.py`) runs the original even with the variable set.
@@ -48,7 +53,7 @@ Results are cached per mutant in `mutants/**/*.meta` (`exit_code_by_key`, `null`
 
 ## Selecting mutants by name
 
-`mutmut run` takes mutant names and `fnmatch` patterns: `mutmut run 'pkg.mod.x_func*'` runs one function's mutants, and `'pkg.mod.*'` one module's. A pattern that matches nothing stops with an `AssertionError` after generation and the stats pass; `mutmut run '__none__*'` uses that to generate mutants and collect stats without running any.
+`mutmut run` takes mutant names and `fnmatch` patterns: `mutmut run 'pkg.mod.x_func*'` runs one function's mutants, and `'pkg.mod.*'` one module's. A pattern that matches nothing stops with an `AssertionError` after generation and the stats pass; `mutmut run '__none__*'` uses that to generate mutants and collect stats without running any. Counting `results --all true` names up to `__mutmut_` gives per-function mutant counts.
 
 ## Timeouts
 

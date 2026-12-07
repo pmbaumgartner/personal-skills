@@ -1,6 +1,7 @@
 ---
 name: mutmut-audit
 description: "Use mutmut to find Python test gaps through bounded mutation runs, survivor triage, and independent reproduction. Use when asked for a Python mutation-testing audit or to assess whether mutmut is worth adopting; not for deciding which tests are low-value or should be deleted."
+disable-model-invocation: true
 ---
 
 # Mutmut Audit
@@ -14,15 +15,17 @@ Default output is an evidence-backed assessment and focused test recommendations
 - Agree or infer a proportionate source/test scope and wall-time budget from the request. Start with a small meaningful module or subsystem and its relevant existing tests; expand only if it helps the question. Prefer the coverage-and-sampling first pass ("Get the cheap signal first") to mutating everything. State exclusions and any sampling policy.
 - Allocate that budget before running: a useful starting point is 20% setup/baseline, 40% mutation execution, and 40% triage/independent verification. Adjust to measured costs, but reserve verification time before expanding or resuming a campaign. Distinguish the overall audit budget, the cumulative campaign budget (including diagnostics and resumes), and each command's timeout. A command timeout is not permission to restart its budget.
 - Before committing triage effort to a module, check that it is supported product code. Run `uvx vulture <package-source-dir>` over source only, not tests: code reachable only from tests is reported as unused, which is the signal wanted. Confirm each candidate against package exports (`__all__`, `__init__` re-exports), entry points, documentation and a grep for product callers. Vulture output is a lead: public API attributes and methods (fitted `foo_` attributes, sklearn-style hooks, framework callbacks) are routine false positives, and dynamic dispatch hides real uses. Exclude code with no product consumer from the campaign, or keep it but label its survivors "supported status unresolved" and ask the user before recommending tests for it.
+- For a branch or diff audit, find the real parent: check which local branches already contain the branch's commits, not only the default branch. Map changed lines to function names and pass them to `mutmut run` as patterns. Also list assertions and tests the diff deletes, and state the contract each guarded; a manual mutant (below) shows whether anything still guards it. Assertions dropped because their patch target moved are a common silent loss.
 - Record the source revision and working-tree state. Preserve relevant uncommitted source when making the copy; disclose that provenance rather than describing it as a clean commit snapshot.
 
 ## Isolate the copy and environment
 
 - Run in a disposable copy (for a clean tree, `git archive HEAD | tar -x -C <copy>`), with experiment configuration, generated mutants and logs outside tracked source. Mutmut writes a `mutants/` tree and caches results. Never apply a mutant to the user's source checkout merely to investigate it.
 - `cd` into the copy in every command that runs mutmut or pytest; agent shells may reset the working directory between calls. Mutmut resolves configuration and writes `mutants/` relative to the current directory, so a call from the user's checkout can write there.
-- Use a temporary environment with the project's test dependencies. Check the installed version's help/configuration rather than assuming flags or result categories across releases. Baseline and mutant tests must use the same dependency versions.
+- Use a temporary environment with the project's test dependencies. Install mutmut from a directory outside the project: workspace settings such as `exclude-newer` or constraints can silently pin an old release. Check the installed version's help/configuration rather than assuming flags or result categories across releases. Baseline and mutant tests must use the same dependency versions.
 - Do not leave the package under test installed, editable or otherwise: an installed copy can shadow `mutants/src`. Install its dependencies (installing the project and then uninstalling only the package is a quick way), and import the package through pytest's path settings in the copy.
 - Before the baseline, find tests that need installed distribution metadata (`importlib.metadata.version(...)`, entry points) or that start Python subprocesses (`subprocess`, `sys.executable`, worker pools). Without an installed package these fail, and subprocesses may not inherit the mutant or the import path. Deselect them with disclosure, or handle them deliberately; do not count their failures as kills.
+- Find tests that share an external resource (a database, fixed ports or paths). Mutmut runs `pytest.main` in each forked child, so per-session setup such as pytest-django's test database collides across parallel children. Leave these tests out of the campaign with disclosure and use them during verification.
 - Native extensions may be copied only when interpreter/platform compatibility and their provenance are understood. An untracked build artifact older than the latest native-source change is stale; build inside the copy instead (with a scratch `CARGO_TARGET_DIR` or equivalent) and record build time. Python-layer mutations do not assess native code.
 - Record import locations to confirm the baseline and mutant processes load the isolated package, not the original checkout or an unrelated installed distribution.
 
@@ -45,6 +48,10 @@ For native extensions or thread pools, first run a small representative mutation
 After generation, check mutant identities against intended exclusions, including unused functions, pragmas and pattern filters. Do not assume syntax accepted by another mutmut release worked. If an exclusion failed, correct it before continuing or explicitly remove those identities from behavioral interpretation and disclose their counts.
 
 Also tabulate mutant counts per source file. A file in scope with no mutants, or far fewer than its size suggests, was not assessed: mutmut skips some constructs (for example functions defined under a module-level `if`, such as platform guards), and `only_mutate`/`do_not_mutate` patterns can match more than intended. Report such files as unassessed rather than clean. `scripts/survivors.py` (below) writes this table, listing modules that got no mutants, and can run as soon as mutants are generated.
+
+When the scope is a set of functions, also count mutants per in-scope function. Mutmut 3.x skips every decorated function except those with a single `@staticmethod` or `@classmethod`; no setting changes this. `@contextmanager`, `@cache`, `@property` and framework-decorated functions therefore get no mutants, and per-file counts hide it. Report them as unassessed, and cover the ones that matter with manual mutants.
+
+**Manual mutants.** Mutmut operators do not change lock scope, resource closing, work moved into or out of a critical section, call order, or an early return ahead of expensive work. When such a property is in scope, or the code is skipped, write the change by hand: copy the scratch source to a fresh directory per mutant, apply one exact string replacement (assert it matches once), run the selected tests and record the outcome. Include the unmutated copy as a control. Classify properties that a deterministic single-threaded test cannot observe (for example removing a lock) as such, not as test gaps.
 
 Use [scripts/bounded_run.py](scripts/bounded_run.py) for a bounded command on POSIX systems. Resolve the script path relative to this skill, then invoke it from the scratch root with the campaign interpreter:
 
@@ -111,6 +118,10 @@ Watch for these masking patterns:
 - A fixture whose name promises coverage it never reaches (e.g. "duplicate points" that never produce the zero-length case the guard handles). Confirm the guarded branch executes.
 - A grep hit showing a value used in tests, on a path that fails, mocks or returns before the code under test runs. Confirm the path reaches it before calling a survivor suspicious or covered.
 - Small inputs that never span a batch, chunk or page boundary, so accumulator and loop-bound mutants survive.
+- Identity assertions on mocks: `Mock().method()` returns the same `return_value` on every call, so `assert first is second` passes without caching. Use `side_effect=lambda *a, **k: Mock()` when identity is the contract.
+- A fixture that sets up the condition (a rotated page, a boundary value) while the assertions never check the behavior that depends on it.
+
+For branch audits, note for each survivor whether its line changed in the diff, so branch-introduced gaps are separate from existing ones.
 
 Compare expected behavior to an independent small oracle or invariant, not to the implementation's own derived value.
 
@@ -126,7 +137,7 @@ Activate one mutant in a fresh process as described in [references/mutmut-3x.md]
 
 Distinguish a gap in the selected tests from a gap in the repository suite. To run the full suite against a mutant, first give `mutants/` everything the other tests read (see the reference), and rerun the full-suite baseline there before trusting any mutant result.
 
-Budget full-suite checks separately within the overall audit reserve. Measure the full-suite baseline before choosing concurrency: native-heavy parallel runs can be slower through contention even when selected tests are cheap. Prefer sequential or low-concurrency verification unless measurements justify more. Choose a few decision-driving mutants, bound their runs and record concurrency and wall time. An interrupted full-suite run has no pass/kill verdict, even if all completed tests passed. Otherwise disclose the test-selection limit. Timeouts, worker crashes and collection/import failures are not proven assertion kills. Keep compile/type-invalid mutations separate where the tool exposes them; do not invent an unviable count when it does not.
+Budget full-suite checks separately within the overall audit reserve. Measure the full-suite baseline before choosing concurrency: native-heavy parallel runs can be slower through contention even when selected tests are cheap. Prefer sequential or low-concurrency verification unless measurements justify more. Choose a few decision-driving mutants, bound their runs and record concurrency and wall time. Before a batch, tell the user the estimate (mutants × baseline time), run it in the background, and write each mutant's verdict as it finishes so an interruption keeps completed results. An interrupted full-suite run has no pass/kill verdict, even if all completed tests passed. Otherwise disclose the test-selection limit. Timeouts, worker crashes and collection/import failures are not proven assertion kills. Keep compile/type-invalid mutations separate where the tool exposes them; do not invent an unviable count when it does not.
 
 ## Report and recommend
 
