@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run Claude Code, Codex, or Pi non-interactively in a background Rex tab.
+# Run Claude Code, Codex, Pi, or Antigravity non-interactively in a background Rex tab.
 set -euo pipefail
 unset CDPATH
 
@@ -18,7 +18,7 @@ usage: rex-delegate run [--here] [--close] [--cwd DIR] [--title TEXT]
        rex-delegate wait [--for DURATION] RUN_DIR
        rex-delegate clean [--force] RUN_DIR
        rex-delegate defaults [--cwd DIR] [AGENT...]
-AGENT is claude, codex, or pi.
+AGENT is claude, codex, pi, or agy.
 EOF
   exit 2
 }
@@ -91,6 +91,12 @@ agent_defaults() {
       if [ -n "$name" ]; then model=${provider:+$provider/}$name; fi
       printf '%s\t%s\n' "$model" "$effort"
       ;;
+    agy)
+      # The model setting names the effort too, as in "Gemini 4 Neon (High)".
+      f="$HOME/.gemini/antigravity-cli/settings.json"
+      if [ -f "$f" ]; then model=$(jq -r '.model // ""' "$f"); fi
+      printf '%s\t\n' "$model"
+      ;;
   esac
 }
 
@@ -132,9 +138,9 @@ cmd_defaults() {
     shift 2
   fi
   cwd=$(cd -- "$cwd" && pwd)
-  [ $# -gt 0 ] || set -- claude codex pi
+  [ $# -gt 0 ] || set -- claude codex pi agy
   for a in "$@"; do
-    case $a in claude | codex | pi) ;; *) die "unknown agent: $a" ;; esac
+    case $a in claude | codex | pi | agy) ;; *) die "unknown agent: $a" ;; esac
     d=$(agent_defaults "$a" "$cwd")
     model=${d%%	*} effort=${d#*	}
     echo "$a: model ${model:-unset}, effort ${effort:-unset}"
@@ -169,7 +175,7 @@ cmd_run() {
   [ $# -eq 2 ] || usage
   agent=$1
   prompt=$2
-  case $agent in claude | codex | pi) ;; *) die "unknown agent: $agent" ;; esac
+  case $agent in claude | codex | pi | agy) ;; *) die "unknown agent: $agent" ;; esac
   for tool in "$agent" git jq rex; do
     command -v "$tool" >/dev/null || die "$tool is not on PATH"
   done
@@ -347,6 +353,14 @@ run_agent() {
       if [ -n "$model" ]; then args+=(--model "$model"); fi
       if [ -n "$effort" ]; then args+=(--thinking "$effort"); fi
       pi -p ${args[@]+"${args[@]}"} "@$run_dir/prompt.md" | tee "$run_dir/result.md"
+      ;;
+    agy)
+      if [ -n "$model" ]; then args+=(--model "$model"); fi
+      if [ -n "$effort" ]; then args+=(--effort "$effort"); fi
+      # agy reads the prompt only from its flag; the = form keeps a prompt
+      # that starts with "-" from being taken for a flag.
+      agy --dangerously-skip-permissions --add-dir "$run_dir" ${args[@]+"${args[@]}"} \
+        --print="$(cat "$run_dir/prompt.md")" </dev/null | tee "$run_dir/result.md"
       ;;
   esac
 }

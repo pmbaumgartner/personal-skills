@@ -1,6 +1,6 @@
 interface:
   display_name: "Rex Delegate"
-  short_description: "Hand a task to Claude, Codex, or Pi in a Rex tab"
+  short_description: "Hand a task to Claude, Codex, Pi, or Antigravity in a Rex tab"
   default_prompt: "Use $rex-delegate to hand this task to another agent in its own worktree and report its result."
 policy:
   allow_implicit_invocation: false

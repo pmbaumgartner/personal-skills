@@ -1,6 +1,6 @@
 ---
 name: rex-delegate
-description: Delegate a self-contained coding task to another agent (Claude Code, Codex, or Pi) running non-interactively in a background Rex tab, usually in its own git worktree, then collect its result. Use when asked to delegate, hand off, or get a second agent's attempt or opinion.
+description: Delegate a self-contained coding task to another agent (Claude Code, Codex, Pi, or Antigravity) running non-interactively in a background Rex tab, usually in its own git worktree, then collect its result. Use when asked to delegate, hand off, or get a second agent's attempt or opinion.
 disable-model-invocation: true
 ---
 
@@ -26,9 +26,9 @@ write that as `$SKILL_DIR/scripts/rex-delegate`.
    short. To have the delegate use a skill, name it in the prompt. A delegate
    loads its own agent's skills, not yours, so check that the skill is
    installed where that agent looks for skills.
-2. Choose the model and effort. AGENT is `claude`, `codex`, or `pi`; use the
-   one the user names, and the model and effort they name. When they named
-   neither, look up what the agent would use:
+2. Choose the model and effort. AGENT is `claude`, `codex`, `pi`, or `agy`
+   (Antigravity); use the one the user names, and the model and effort they
+   name. When they named neither, look up what the agent would use:
 
    ```sh
    "$SKILL_DIR/scripts/rex-delegate" defaults [--cwd DIR] [AGENT...]
@@ -42,7 +42,11 @@ write that as `$SKILL_DIR/scripts/rex-delegate`.
    started. Effort levels are `low`, `medium`, `high`, `xhigh`, and `max` for
    claude; `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max` for
    pi; and whatever the model supports for codex, such as `low`, `medium`,
-   `high`, and `xhigh`.
+   `high`, and `xhigh`. For agy, `agy models` lists the model IDs, and each
+   names its effort, as in `gemini-4-neon-low`; to pass `--effort` (`low`,
+   `medium`, `high`, `xhigh`, or `max`), give the model without its effort, as
+   in `gemini-4-neon`, or no model. Its `defaults` model, such as `Gemini 4
+   Neon (XHigh)`, includes the effort.
 3. Start it.
 
    ```sh
@@ -129,6 +133,8 @@ Delegates cannot ask anyone for approval:
   run directory, and temp directories, and has no network, unless the user's
   Codex config says otherwise.
 - **pi**: no permission system; it can run any command.
+- **agy**: `--dangerously-skip-permissions`; it can run any command except those
+  on agy's denylist or your deny rules.
 
 ## Clean up
 
