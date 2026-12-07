@@ -727,3 +727,73 @@ test('doctor suggests local Bend without replacing an explicit override', t => {
   const explicit = cli(['doctor'], {env: {...env, BEND: '/explicit/missing'}});
   assert.doesNotMatch(explicit.out, new RegExp(local));
 });
+
+// ------------------------------------------------------------------ inspect CLI
+
+describe('inspect CLI', () => {
+  function inspect(source, args = []) {
+    const base = tmpdir();
+    write(base, {'contract.mjs': source});
+    return spawnSync(process.execPath, [RUNNER, 'inspect', '--contract', base, ...args],
+                     {encoding: 'utf8', timeout: 10000});
+  }
+  const source = `
+    export const name = 'inspection';
+    export function cases({seed, random}) { return [['chosen', [null, {n: seed + random}]], ['empty', []]]; }
+    let runs = 0;
+    export function model(traces) {
+      if (++runs !== 1) throw Error('second evaluation');
+      return traces.map(events => {
+        const out = [{r: {n: 0, extra: true}}];
+        let n = 0;
+        for (const e of events) { n += e?.n ?? 1; if (e) e.n = -999; out.push({r: {n, extra: true}}); }
+        return out;
+      });
+    }
+    export const code = {variants: ['correct', 'fault'], make(variant) {
+      let n = 0;
+      return {apply(e) { n += e?.n ?? 1; if (e) e.n = -888; },
+        observe() { return {r: {n: n + (variant === 'fault' ? 1 : 0), extra: true}}; }};
+    }};
+    export function shrink() { throw Error('must not shrink'); }
+  `;
+  test('emits full aligned observations, raw null events, and isolated inputs in one JSON object', () => {
+    const run = inspect(source, ['--case', 'chosen', '--seed', '7', '--random', '2']);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, '');
+    const rows = [0, 1, 10].map(n => ({r: {n, extra: true}}));
+    assert.deepEqual(JSON.parse(run.stdout), {
+      contract: 'inspection', case: 'chosen', variant: 'correct',
+      steps: rows.map((model, step) => ({step, ...(step ? {event: step === 1 ? null : {n: 9}} : {}), model, code: model})),
+    });
+  });
+  test('reports differences without shrinking or rerunning, including initial differences', () => {
+    const run = inspect(source, ['--case', 'empty', '--variant', 'fault']);
+    assert.equal(run.status, 1, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout).steps, [{step: 0,
+      model: {r: {n: 0, extra: true}}, code: {r: {n: 1, extra: true}}}]);
+  });
+  test('rejects missing, repeated, unknown selections and unsupported options', () => {
+    for (const args of [[], ['--case', 'chosen', '--case', 'empty'], ['--case', 'absent'],
+      ['--case', 'chosen', '--variant', 'absent'], ['--case', 'chosen', '--outdir', 'x']]) {
+      const run = inspect(source, args);
+      assert.equal(run.status, 2, run.stderr);
+      assert.equal(run.stdout, '');
+    }
+  });
+  test('rejects equally truncated or overlong observations from process sides', () => {
+    for (const count of [0, 2]) {
+      const harness = `import readline from 'node:readline';
+        readline.createInterface({input: process.stdin}).on('line', line => {
+          const req = JSON.parse(line);
+          console.log(JSON.stringify({ok: req.variants ? ['correct'] : req.traces.map(() => Array(${count}).fill({}))}));
+        });`;
+      const spec = JSON.stringify({command: [process.execPath, '--input-type=module', '-e', harness]});
+      const run = inspect(`export const name = 'bad'; export const cases = () => [['empty', []]];
+        export const model = ${spec}; export const code = ${spec};`, ['--case', 'empty']);
+      assert.equal(run.status, 2, run.stderr);
+      assert.match(run.stderr, /initial plus one per event/);
+      assert.equal(run.stdout, '');
+    }
+  });
+});

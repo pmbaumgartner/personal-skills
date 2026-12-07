@@ -2,7 +2,7 @@
 name: bend-contract-check
 description: Sketch a quick check of one behavior in an existing codebase (a function, component, submodule, feature or program) against a small independent Bend model. The runner drives the real code and the compiled model through the same events, compares them after every event on many traces, and reduces each disagreement to a short JSON replay. Proving the model's laws with the BendTT kernel and keeping the check in CI are optional later steps. The code under test can be in any language and is not changed. Use when the user wants to check a rule, state machine, ordering, precedence, time or boundary logic, or a reported bug against an independent model; asks for model checking, differential testing or formal verification of specific logic; or mentions Bend, BendTT or contractcheck. Not for ordinary unit tests or general code review.
 metadata:
-  version: "0.9.0"
+  version: "0.10.0"
   bend-version: "2.0.40"
   lean-version: "4.34.0"
 disable-model-invocation: true
@@ -113,10 +113,12 @@ contractcheck compile --contract contracts/<name>    # model/Model.bend -> model
   the model about each observable row. List each encoding choice it makes under "Not covered"
   in `CONTRACT.md`. Keep the template's line that loads the model through
   `CONTRACTCHECK_MODEL`: model mutants (step 6) rely on it.
-- The harness (or `code.make()`) drives the real code through its entry point and reports the
-  rows. It contains no checking logic. `references/adapter-api.md` section 4 has recipes for
-  TypeScript, clocks and timers, Python, Rust, values built from all events so far, and fixed
-  inputs that both sides need.
+- Drive the smallest real entry point that exercises the claim. What would the caller notice
+  if it were wrong? Read that effect from the application, not from a harness counter of
+  requests sent. Keep fixture setup and harness event decoding outside the operation under
+  test: their failures are setup errors, not application rejections. The harness drives and
+  observes; it does not decide the expected answer. See `references/adapter-api.md` §4 for
+  examples and language-specific recipes.
 - Both must accept any subsequence of a case: reducing a failure deletes events.
 - The `python` and `rust` templates ship a `.gitignore` for their build output.
 
@@ -124,17 +126,17 @@ contractcheck compile --contract contracts/<name>    # model/Model.bend -> model
 
 Write `cases()` in `contract.mjs`. Cases are lists of JSON events, whatever the application's
 language. Start with one named, known-valid case that reaches the real entry point and
-produces a meaningful row. Run it through the actual runner before generating the corpus:
+produces a meaningful row. Inspect it before generating the corpus:
 
 ```sh
-contractcheck check --contract contracts/<name> --case <name-of-case> --outdir contracts/<name>/replays/open
+contractcheck inspect --contract contracts/<name> --case <name-of-case>
 ```
 
-If it fails, check that the harness loaded its fixtures from its configured working directory
-and reached the intended call. A setup failure is not an application rejection; if setup is
-sound, keep the disagreement and triage it in step 6. Then add incidents, boundaries and
-seeded random sequences from `rng`. When order matters, try representative pairs in both
-orders. The runner compares every prefix, so a wrong answer in the middle fails too.
+Read the input and both observations at the step that matters. Did the request reach the real
+operation, and would these rows distinguish a wrong outcome? If they disagree, use `check`
+with the same `--case` and an `--outdir` to save the reduced replay for step 6. Then add
+incidents, boundaries and seeded random sequences from `rng`. When order matters, try
+representative pairs in both orders. The runner compares every prefix, so a wrong answer in the middle fails too.
 
 ### 6. Check and triage
 
@@ -171,8 +173,9 @@ For each failure, open the replay and decide which side is wrong, with evidence:
 - **The model or the claim:** fix the model when a more specific written source supports the
   code's reading (not because the code is the code). Cite that source, keep the replay,
   record it under "Open questions" if the owner should confirm, and say so in the report.
-- **Unclear:** the claim does not decide it. Ask; if you cannot, pick the reading the sources
-  support best and record the question, your reading and the replay under "Open questions".
+- **Unclear:** if plausible readings differ, show what each would mean for the caller and
+  ask the owner. Record any provisional reading as an assumption, not a defect. If the owner
+  chooses a policy the specification leaves open, record it as their decision.
 - **The harness or bridge:** fix it and say so.
 - **Input outside the claim:** narrow the case generator and add the input to "Out of scope".
 
@@ -184,8 +187,11 @@ Never change the model only to make a check pass: that turns a found bug into a 
 
 Lead a failure report with what went wrong for the caller, the replay that shows it, and
 what you recommend. Group symptoms by cause when the evidence supports it; the runner counts
-distinct differences, not bugs. If the first row shows only a symptom, `replay --all-rows`
-shows all differing rows at the first divergent step. A recommendation is not permission to edit.
+distinct differences, not bugs. `replay --all-rows` shows all differing rows at the first
+mismatch. If the caller feels the consequence only later, keep the longer named case as well
+as the reduced replay. A replay is historical evidence until you confirm its current inputs
+and fixture still exercise the original fault (see `references/adapter-api.md` §7).
+A recommendation is not permission to edit.
 
 ```markdown
 ## Contract check: <title>

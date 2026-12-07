@@ -16,6 +16,13 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 /// "correct" (the real code) and one name per deliberate fault. The runner asks for this list.
 const VARIANTS: &[&str] = &["correct"];
 
+/// Replace this example with the harness event shape. If the claim tests malformed
+/// application input, carry that payload (e.g. as a String or Value) to the real parser.
+#[derive(Deserialize)]
+struct Event {
+    cents: i64,
+}
+
 /// A fresh instance of the code under test, for one trace.
 struct System {
     // TODO: the real object, for example `cap: FareCap`.
@@ -30,10 +37,9 @@ impl System {
         }
     }
 
-    /// Feed one event (JSON, as the cases wrote it) to the code under test.
-    /// Return Err(error type name) when the code rejects it.
-    fn apply(&mut self, event: &Value) -> Result<(), String> {
-        todo!("drive the code under test with {event}")
+    /// Call the real operation. Return Err(error type name) when the code rejects it.
+    fn apply(&mut self, event: &Event) -> Result<(), String> {
+        todo!("call the real operation with {} cents", event.cents)
     }
 
     /// What a user or caller can see: {"rowKey": {"field": value}}.
@@ -44,10 +50,17 @@ impl System {
 
 /// The observation before the first event and after each event. An error or a panic in
 /// apply() becomes a "<raised>" row at that step, and the trace goes on.
-fn run(variant: &str, events: &[Value]) -> Result<Vec<Value>, String> {
+fn run(variant: &str, events: Vec<Value>) -> Result<Vec<Value>, String> {
+    let events = events
+        .into_iter()
+        .enumerate()
+        .map(|(i, raw)| serde_json::from_value(raw).map_err(|e| format!("harness event {}: {e}", i + 1)))
+        .collect::<Result<Vec<Event>, _>>()?;
+    // If setup needs fixture data from events.first(), do it here (handle the empty trace),
+    // not in apply(). Setup errors go back through the protocol, not into <raised> rows.
     let mut system = System::new(variant)?;
     let mut states = vec![Value::Object(system.observe())];
-    for event in events {
+    for event in &events {
         let raised = match catch_unwind(AssertUnwindSafe(|| system.apply(event))) {
             Ok(Ok(())) => None,
             Ok(Err(name)) => Some(name),
@@ -62,8 +75,7 @@ fn run(variant: &str, events: &[Value]) -> Result<Vec<Value>, String> {
     Ok(states)
 }
 
-/// The two requests of the protocol. Events stay untyped JSON: their shape is whatever the
-/// cases write.
+/// The wire protocol carries arbitrary JSON; run() decodes this contract's event shape.
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Request {
@@ -77,7 +89,7 @@ fn handle(line: &str) -> Result<Value, String> {
         Request::Variants { variants: false } => Err("variants must be true".to_string()),
         Request::Run { variant, traces } => {
             let mut out = Vec::new();
-            for events in &traces {
+            for events in traces {
                 out.push(json!(run(&variant, events)?));
             }
             Ok(Value::Array(out))

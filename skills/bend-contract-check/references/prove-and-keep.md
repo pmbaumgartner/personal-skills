@@ -50,8 +50,9 @@ package. It touches no other files.
   fault must be `CAUGHT`, and each replay must pass on `correct`. `MISSED` means the cases or
   rows do not reach that decision: fix them, not the fault. Without `--outdir`, replays go to a
   temporary folder; with it, review the diff before you commit.
-- **Replays:** after a fix, move each replay from `replays/open/` to `replays/` with a
-  descriptive name: from then on it is a regression test.
+- **Replays:** promote a fixed replay from `replays/open/` to `replays/` with a descriptive
+  name only if its current inputs and fixture still exercise the original fault (see
+  `adapter-api.md` §7). Keep historical-only replays out of the regression loop below.
 - **`CONTRACT.md`:** add "Specification sources" (who decided each unclear rule) and
   "Results" (copied from the output), and keep "Open questions" current.
 - **CI:** run the copied runner:

@@ -16,7 +16,7 @@ import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 export const RAISED = '<raised>';
 export const MISSING = '<missing>'; // a row or field that one side does not report
 const SELF = fileURLToPath(import.meta.url);
@@ -236,7 +236,8 @@ async function loadContract(dir) {
 }
 
 // Both sides map a batch of traces to one observation list per trace. A code harness is asked
-// for its variants once, right after it starts.
+// for its variants once, right after it starts. In-process adapters get their own JSON inputs
+// just like harnesses, so one side cannot change what its peer (or a replay) receives.
 async function openSides(contract, dir) {
   const procs = [];
   const start = (spec, label) => {
@@ -251,7 +252,7 @@ async function openSides(contract, dir) {
       variants = contract.code.variants;
       code = async (variant, traces) => {
         const out = [];
-        for (const events of traces) out.push(await drive(contract.code.make, variant, events));
+        for (const events of traces) out.push(await drive(contract.code.make, variant, snapshot(events)));
         return out;
       };
     } else {
@@ -264,16 +265,22 @@ async function openSides(contract, dir) {
       code = (variant, traces) => proc.request({variant, traces});
     }
     if (typeof contract.model === 'function') {
-      model = async traces => snapshot(await contract.model(traces));
+      model = async traces => snapshot(await contract.model(snapshot(traces)));
     } else {
       const proc = start(contract.model, 'model process');
       model = traces => proc.request({traces});
     }
     const checked = (label, fn) => async (...args) => {
       const traces = args.at(-1);
+      const lengths = traces.map(events => events.length + 1);
       const out = await fn(...args);
       if (!Array.isArray(out) || out.length !== traces.length) {
         throw new SetupError(`${label} returned ${Array.isArray(out) ? out.length : typeof out} results for ${traces.length} traces`);
+      }
+      for (let i = 0; i < out.length; i++) {
+        if (!Array.isArray(out[i]) || out[i].length !== lengths[i]) {
+          throw new SetupError(`${label}: wrong observations for trace ${i}; expected ${lengths[i]} (initial plus one per event)`);
+        }
       }
       return out;
     };
@@ -446,6 +453,21 @@ async function cmdCheck(opts) {
       console.log(`\n${out.unreduced} more failing traces show other differences; fix these first or narrow with --case`);
     }
     return 1;
+  });
+}
+
+async function cmdInspect(opts) {
+  if (opts.case.length !== 1) throw new SetupError('inspect requires exactly one --case NAME');
+  return withContract(opts, async (contract, sides) => {
+    const [[name, events]] = await selectCases(contract, opts.seed, opts.random, opts.case);
+    const variant = opts.variant ?? 'correct';
+    const [want, got] = await Promise.all([sides.model([events]), sides.code(variant, [events])]);
+    const differs = !differences(want[0], got[0]).next().done;
+    const steps = want[0].map((model, step) => ({
+      step, ...(step ? {event: events[step - 1]} : {}), model, code: got[0][step],
+    }));
+    console.log(JSON.stringify({contract: contract.name, case: name, variant, steps}, null, 2));
+    return differs ? 1 : 0;
   });
 }
 
@@ -896,7 +918,9 @@ Next, from ${repo}:
   1. Write the claim in ${folder}/CONTRACT.md.
   2. Write ${folder}/model/Model.bend from the claim, then:
        ${runner} compile --contract ${folder}
-  3. Write ${folder}/model/bridge.mjs, the cases in contract.mjs${harness === 'js' ? ' and code.make()' : ' and the harness'}${build}, then:
+  3. Write ${folder}/model/bridge.mjs, one named case in contract.mjs${harness === 'js' ? ' and code.make()' : ' and the harness'}${build}, then inspect that case (replace NAME):
+       ${runner} inspect --contract ${folder} --case NAME
+  4. Add the remaining cases and run:
        ${runner} check --contract ${folder} --outdir ${folder}/replays/open`);
   return 0;
 }
@@ -906,6 +930,8 @@ Next, from ${repo}:
 // Options are strict per command. args: the number of positional arguments.
 const CASES = {seed: {type: 'int', default: 19}, random: {type: 'int', default: 64}};
 const COMMANDS = {
+  inspect: {run: cmdInspect, spec: {contract: {}, case: {repeat: true}, variant: {}, ...CASES},
+            help: ['inspect --contract DIR --case NAME [--variant V] [--seed S] [--random N]']},
   check: {run: cmdCheck,
           spec: {contract: {}, variant: {}, case: {repeat: true}, ...CASES, outdir: {}, mutant: {repeat: true, arity: 2}},
           help: ['check --contract DIR [--variant V] [--case NAME]... [--seed S] [--random N] [--outdir DIR]',

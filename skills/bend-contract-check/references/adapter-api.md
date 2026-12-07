@@ -187,10 +187,21 @@ dependencies: `uv run --python 3.12 python harness.py`, `../../.venv/bin/python 
 `go run ./harness`, or a built Rust binary (see above). The runner adds nothing to that
 environment except `env`.
 
-Keep fixture loading and harness construction outside the exception handler for the operation
-under test. If they fail, return a protocol error, not a `<raised>` observation. The latter
-is for behavior of the application. The harness drives that behavior; it does not compute
-the model's answers.
+Decode the harness event and load its fixtures outside the exception handler for the
+application call, even when setup depends on the first event. Return `{"error": "..."}` if
+setup fails. For an import check, a missing fixture CSV is a harness error. A deliberately
+malformed CSV inside a valid event must reach the real importer: its refusal is application
+behavior. Don’t reject that payload in the harness. If refusal must leave records unchanged,
+read the records afterward.
+
+### Observe the claimed effect
+
+For “retrying an import creates no duplicates,” two successful replies don’t establish the
+claim. Submit the retry and read back the stored record IDs; a harness counter only tells you
+how many requests it sent. Choose observations to match the claim: a count can establish
+quantity, but not which record was replaced. Likewise, if a feature both lists available actions
+and accepts submissions, check those entry points separately when the claim covers both.
+Filtering submissions through the list would hide a faulty acceptance.
 
 ### A value built from all events so far
 
@@ -260,7 +271,10 @@ harness, `make()` and the bridge must accept those: treat an event that no longe
 than returning an error. An error turns reduction into exit 2.
 
 Because values are kept fixed, reduction does not search for a "smaller" wrong value. The
-result is a short input that shows exactly the first difference.
+result is a short input that shows exactly the first difference. That need not be the best
+case to explain the consequence. Two policies for spending expiring credit might produce the same
+invoice today but a different charge after the credit expires. Keep that two-invoice case
+when asking which policy to adopt; the reduced replay answers where the readings first diverge.
 
 ## 7. Replay files
 
@@ -278,8 +292,13 @@ result is a short input that shows exactly the first difference.
 ```
 
 `replay` runs the current code and the current model again on `events`. It does not trust the
-stored values. Use `--variant correct` to confirm that a fault's replay passes on the real
-code, or that a real bug is fixed.
+stored values or freeze the fixture. A pass on `--variant correct` establishes agreement
+*today*. Before using the replay as a regression test, check that its triggering condition
+still exists. For example, a deduplication replay no longer tests deduplication if its
+fixture no longer contains duplicates. Keep the relevant fixture with the events or encode
+the condition in the trace. When practical, run the same input and fixture against the old
+behavior or a deliberate fault and confirm it fails for the original reason. If the triggering
+condition is gone, label the replay as historical evidence, not regression coverage.
 
 ## 8. Commands and exit codes
 
@@ -292,6 +311,7 @@ anything else is an error (exit 2). The model files have fixed names: `model/Mod
 |---|---|
 | `check --contract DIR [--variant V] [--case NAME]... [--seed S] [--random N] [--outdir DIR]` | Compare all (or named) cases. Failures with the same field and values count as one difference; up to 10 are reduced (the first case of each) and printed with how many traces show them, and each replay is written to `--outdir` as `<case>.json`. Writes nothing on PASS. |
 | `check --contract DIR --mutant OLD NEW [--mutant OLD NEW]... [--case NAME]... [--seed S] [--random N]` | First compile the unmodified source and check it on the selected cases, seed and random count. A disagreement stops scoring (exit 1); use `--case` for an agreeing subset or triage the baseline. Then compile each replacement independently and check the same selection through `CONTRACTCHECK_MODEL` (section 5). `OLD` must occur exactly once, otherwise exit 2. The real `model.mjs` is not touched. `CAUGHT` means the cases can tell the change apart; `MISSED` means they cannot; `INVALID` means it does not compile, often a variable now used twice without `+`. Each prints `CAUGHT mutant "OLD" -> "NEW"` (or `MISSED`, `INVALID`); a `CAUGHT` one is followed by the check's output, in which "model" is the mutated model. Not with `--variant` or `--outdir`. To make OLD unique, include a neighboring line: `$'case Nil{}:\n      WoAgent{}'` in zsh or bash. |
+| `inspect --contract DIR --case NAME [--variant V] [--seed S] [--random N]` | Run one named case without reduction or replay files. Prints one JSON object with `contract`, `case`, `variant` and `steps`. Each step has its index (`step`) and both full observations (`model`, `code`); step 0 is the initial state, subsequent steps also include the raw `event`. Exits 0 on agreement, 1 on disagreement, 2 on error. |
 | `replay --contract DIR FILE [--variant V] [--all-rows]` | Rerun a saved input. Use `--all-rows` to see every differing row at the first divergent step. |
 | `faults --contract DIR [--outdir DIR] [--seed S] [--random N]` | Check `correct`, then every fault: each must be caught, and each replay must pass on `correct`. Writes one replay per fault to `--outdir` (default: a new temporary folder). |
 | `list --contract DIR [--seed S] [--random N]` | Show both sides and the cases. For in-process code it lists `code.variants`; for a harness it shows the command and starts no process. |
