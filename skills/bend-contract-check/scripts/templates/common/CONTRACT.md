@@ -7,6 +7,10 @@ Id: `{{contract_id}}`
 What a user or caller sees, and the rule that decides it, in a few sentences. Write the model
 from this; take only input and output shapes from the code.
 
+Sources: TODO (ticket, bug report or pull request; the production caller of the entry point)
+
+Checked at commit: TODO
+
 Implementation read before modeling: TODO yes/no
 
 ## Where it lives

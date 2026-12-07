@@ -194,6 +194,36 @@ malformed CSV inside a valid event must reach the real importer: its refusal is 
 behavior. Don’t reject that payload in the harness. If refusal must leave records unchanged,
 read the records afterward.
 
+### Code inside a framework
+
+Most setup failures in application frameworks come from the harness, not the code under test.
+Settle these before the first case:
+
+- **Run it the way the project runs its tests.** Copy the test command from the project's
+  Makefile, CI config or test-runner config. Use the same working directory (often the
+  package or service folder, not the repository root), the same settings or config module,
+  and the test database or in-memory store that the test suite uses. Send one request to the
+  harness by hand before `check`.
+- **Build fixtures the way the tests do.** Use the project's test factories or builders
+  instead of guessing field names. Read the schema for required fields and constraints
+  (not-null, unique, check constraints, foreign keys). Generate only events that satisfy
+  them: an event that breaks a constraint is a bug in the case generator, not application
+  behavior.
+- **Keep fixtures subsequence-safe.** Reduction deletes events, so no event may rely on an
+  earlier event to create a record that must exist. Create required parent records in
+  per-trace setup, not in events.
+- **Stub only what the claim does not cover.** Save hooks, signals and callbacks often call
+  services unrelated to the claim (hashing, uploads, notifications, remote clients). Stub
+  each at its outermost call and list it under "Not covered". Keep the hook, signal or
+  filter that the claim is about real. Spy downstream of it (the publish call, the queued
+  message, the outbound request), never on the filter itself.
+- **Isolate each step's transaction.** After a database error aborts a transaction, every
+  later query in it fails with a different, misleading error. Run each application call in
+  its own savepoint or atomic block, so a rejected step becomes a `<raised>` row and the
+  next `observe()` reads clean state.
+- **Expect startup noise on stderr.** The runner hides harness stderr and prints its last
+  40 lines with a setup error. Set `CONTRACTCHECK_VERBOSE=1` to stream all of it.
+
 ### Observe the claimed effect
 
 For “retrying an import creates no duplicates,” two successful replies don’t establish the
@@ -318,7 +348,7 @@ anything else is an error (exit 2). The model files have fixed names: `model/Mod
 | `compile --contract DIR` | Compile `model/Model.bend` to `model/model.mjs` with Bend's checker. No kernel needed. Exit 2 if it does not check. |
 | `verify-model --contract DIR [--mutant OLD NEW]...` | Kernel verdict on `PROOF.bend`, a static review (open claims, holes, an empty `LAWS.bend`), a check that `model.mjs` matches a fresh compile of `Model.bend` (FAIL if it differs or is missing: run `compile`), and law mutants: `CAUGHT` means a law notices the change, `MISSED` that none does, `INVALID` that the mutant does not check. A `Model.bend` that does not compile is exit 2. Needs Bend (`BEND` overrides the binary). Never writes `model.mjs`. |
 | `init --repo PATH --name NAME --harness python\|js\|rust\|command [--title T] [--contracts-dir DIR] [--prove] [--keep]` | Create a sketch contract folder. `--prove` adds `LAWS.bend` and `PROOF.bend`. `--keep` adds the harness's faults file and `replays/open/`, and copies the runner to `<contracts-dir>/contractcheck.mjs`. `--harness` is required for a new folder and with `--keep`; on an existing folder, `--prove` and `--keep` add only their own files. `rust` and `command` get no faults file: faults are variants the harness implements. Needs the skill's `templates/`. |
-| `doctor [--need run\|prove]` | Report which phases can run here. Exit 0 if the need (default `run`) is met, otherwise 2. |
+| `doctor [--need run\|prove]` | Report which phases can run here. Only `--need prove` probes the kernel (about 35 s the first time, while Bend builds it). Exit 0 if the need (default `run`) is met, otherwise 2. |
 
 Exit codes: **0** agreement; **1** behavioral difference, a fault that was not caught, a
 fault replay that fails on `correct`, a failed kernel verdict or static review, a stale or missing

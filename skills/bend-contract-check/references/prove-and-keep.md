@@ -7,8 +7,8 @@ command each time; a shell alias does not last from one command to the next.
 
 ## Prove (optional)
 
-For a rule that is subtle or that others will rely on. Needs the kernel (`contractcheck doctor` says
-`can prove laws (verify-model): yes`).
+For a rule that is subtle or that others will rely on. Needs the kernel (`contractcheck doctor --need prove`
+says `can prove laws (verify-model): yes`).
 
 ```sh
 contractcheck init --repo <repo> --name <snake_name> --prove    # adds model/LAWS.bend and model/PROOF.bend

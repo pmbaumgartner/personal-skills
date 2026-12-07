@@ -16,11 +16,12 @@ import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 export const RAISED = '<raised>';
 export const MISSING = '<missing>'; // a row or field that one side does not report
 const SELF = fileURLToPath(import.meta.url);
 const VERDICT = 'ALL PROOFS CHECK';
+const STDERR_TAIL = 40; // harness stderr lines kept for error messages
 // Fixed file names in <contract>/model.
 const SOURCE = 'Model.bend', COMPILED = 'model.mjs', LAWS = 'LAWS.bend', PROOF = 'PROOF.bend';
 
@@ -155,11 +156,20 @@ class JsonLinesProcess {
     this.timeout = (spec.timeoutSeconds ?? 60) * 1000;
     this.waiting = [];
     this.error = null;
+    // Harness startup logs repeat on every run: keep the tail for errors unless asked to stream it.
+    const verbose = Boolean(process.env.CONTRACTCHECK_VERBOSE);
+    this.stderrTail = [];
     this.child = spawn(spec.command[0], spec.command.slice(1), {
       cwd: path.resolve(base, spec.cwd ?? '.'),
       env: {...process.env, ...(spec.env ?? {})},
-      stdio: ['pipe', 'pipe', 'inherit'],
+      stdio: ['pipe', 'pipe', verbose ? 'inherit' : 'pipe'],
     });
+    if (!verbose) {
+      createInterface({input: this.child.stderr}).on('line', line => {
+        this.stderrTail.push(line);
+        if (this.stderrTail.length > STDERR_TAIL) this.stderrTail.shift();
+      });
+    }
     this.closed = new Promise(resolve => this.child.on('close', resolve));
     this.child.on('error', e => this.fail(`cannot start ${spec.command[0]}: ${e.message}`));
     this.child.on('close', code => this.fail(`exited before answering (code ${code})`));
@@ -171,8 +181,14 @@ class JsonLinesProcess {
     });
   }
 
+  withStderr(message) {
+    if (!this.stderrTail.length) return message;
+    return `${message}\n--- last ${this.stderrTail.length} stderr line(s) from ${this.label} ` +
+      `(CONTRACTCHECK_VERBOSE=1 streams all) ---\n${this.stderrTail.join('\n')}`;
+  }
+
   fail(message) {
-    if (!this.error) this.error = new SetupError(`${this.label}: ${message}`);
+    if (!this.error) this.error = new SetupError(this.withStderr(`${this.label}: ${message}`));
     for (const waiter of this.waiting.splice(0)) waiter.reject(this.error);
   }
 
@@ -196,7 +212,7 @@ class JsonLinesProcess {
     } catch {
       throw new SetupError(`${this.label}: wrote a line that is not JSON: ${JSON.stringify(line.slice(0, 200))} (debug output must go to stderr)`);
     }
-    if (reply && Object.hasOwn(reply, 'error')) throw new SetupError(`${this.label}: ${reply.error}`);
+    if (reply && Object.hasOwn(reply, 'error')) throw new SetupError(this.withStderr(`${this.label}: ${reply.error}`));
     if (!reply || !Object.hasOwn(reply, 'ok')) {
       throw new SetupError(`${this.label}: reply has neither "ok" nor "error": ${JSON.stringify(line.slice(0, 200))}`);
     }
@@ -646,17 +662,35 @@ function which(command) {
   return null;
 }
 
+// One lookup for every command: an explicit BEND, then PATH, then the local install from
+// references/install.md ($BEND_HOME/bin/bend, default ~/.bend/bin/bend). Returns null if none runs.
+function findBend() {
+  if (process.env.BEND) return which(process.env.BEND);
+  const onPath = which('bend');
+  if (onPath) return onPath;
+  const local = path.resolve(process.env.BEND_HOME || path.join(os.homedir(), '.bend'), 'bin', 'bend');
+  try {
+    fs.accessSync(local, fs.constants.X_OK);
+    if (fs.statSync(local).isFile()) return local;
+  } catch { /* no executable local installation */ }
+  return null;
+}
+
+// Bend pings bend-lang.com daily and its Bun runtime uploads crash reports. Agents often run
+// commands in a shell that skips the user's profile, so turn both off here; an explicit value wins.
+const bendEnv = () => ({BEND_NO_TELEMETRY: '1', DO_NOT_TRACK: '1', ...process.env});
+
 function bendBinary() {
-  const binary = process.env.BEND || 'bend';
-  if (!which(binary)) {
-    throw new SetupError(`Bend not found (${JSON.stringify(binary)}). Install it ` +
+  const binary = findBend();
+  if (!binary) {
+    throw new SetupError(`Bend not found (${JSON.stringify(process.env.BEND || 'bend')}). Install it ` +
       '(see the skill\'s references/install.md) or set BEND=/path/to/bend.');
   }
   return binary;
 }
 
 function runBend(args, cwd) {
-  const run = spawnSync(bendBinary(), args, {cwd, encoding: 'utf8'});
+  const run = spawnSync(bendBinary(), args, {cwd, encoding: 'utf8', env: bendEnv()});
   if (run.error) throw new SetupError(`cannot run Bend: ${run.error.message}`);
   return {status: run.status, text: (run.stdout ?? '') + (run.stderr ?? '')};
 }
@@ -775,21 +809,10 @@ async function cmdCompile(opts) {
 
 // ---------------------------------------------------------------- doctor and init
 
-function versionOf(command, args = ['--version']) {
+function versionOf(command, args = ['--version'], env = process.env) {
   if (!which(command)) return null;
-  const run = spawnSync(command, args, {encoding: 'utf8', timeout: 20000});
+  const run = spawnSync(command, args, {encoding: 'utf8', timeout: 20000, env});
   return ((run.stdout || run.stderr || '').trim().split('\n')[0]) || '(no version output)';
-}
-
-function missingBendHint() {
-  const install = "Install: see the skill's references/install.md. Or set BEND=/path/to/bend.";
-  if (process.env.BEND !== undefined) return install;
-  const local = path.resolve(process.env.BEND_HOME || path.join(os.homedir(), '.bend'), 'bin', 'bend');
-  try {
-    fs.accessSync(local, fs.constants.X_OK);
-    if (fs.statSync(local).isFile()) return `Found local Bend. Set BEND='${local.replaceAll("'", "'\"'\"'")}'`;
-  } catch { /* no executable local installation */ }
-  return install;
 }
 
 async function cmdDoctor(opts) {
@@ -802,22 +825,23 @@ async function cmdDoctor(opts) {
   console.log(`${py ? 'ok ' : '-- '} python3 ${py ?? 'not found'} (only for Python harnesses)`);
   const uv = versionOf('uv');
   console.log(`${uv ? 'ok ' : '-- '} uv ${uv ?? 'not found'} (optional: run a harness in the project environment)`);
-  const bendName = process.env.BEND || 'bend';
-  const bend = versionOf(bendName, ['version']);
+  const bendPath = findBend();
+  const bend = bendPath && versionOf(bendPath, ['version'], bendEnv());
   if (bend) {
-    console.log(`ok  bend ${which(bendName)} ${bend}`);
+    console.log(`ok  bend ${bendPath} ${bend}`);
   } else {
-    console.log(`--  bend not found (${JSON.stringify(bendName)}). Needed to write a model, compile it, and check laws.`);
-    console.log(`    ${missingBendHint()}`);
+    console.log(`--  bend not found (${JSON.stringify(process.env.BEND || 'bend')}). Needed to write a model, compile it, and check laws.`);
+    console.log("    Install: see the skill's references/install.md. Or set BEND=/path/to/bend.");
   }
   // Run a real verdict on an empty file: the only reliable test that the BendTT kernel runs here.
   // A cached kernel needs no Lean; building one (about 35 s, once) needs Lean v4.34.0.
+  // Only Prove needs the kernel, so the Sketch's doctor skips the probe.
   let kernel = null;
-  if (bend) {
+  if (bend && opts.need === 'prove') {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'contractcheck-doctor-'));
     try {
       fs.writeFileSync(path.join(tmp, 'PROOF.bend'), 'import Base\n');
-      const run = spawnSync(which(bendName), ['PROOF.bend', '--verdict'], {cwd: tmp, encoding: 'utf8', timeout: 600000});
+      const run = spawnSync(bendPath, ['PROOF.bend', '--verdict'], {cwd: tmp, encoding: 'utf8', timeout: 600000, env: bendEnv()});
       const text = (run.stdout ?? '') + (run.stderr ?? '');
       kernel = run.status === 0 && text.includes(VERDICT) ? 'ok' : text.trim().split('\n').pop() || `exit ${run.status}`;
     } finally {
@@ -826,6 +850,8 @@ async function cmdDoctor(opts) {
   }
   if (kernel === 'ok') {
     console.log('ok  kernel: bend --verdict runs');
+  } else if (bend && opts.need !== 'prove') {
+    console.log('--  kernel: not checked (only Prove needs it; run doctor --need prove)');
   } else if (bend) {
     console.log(`--  kernel: bend --verdict cannot run (${kernel.slice(0, 300)})`);
     console.log("    It needs Lean v4.34.0 once, to build the kernel: see the skill's references/install.md.");
@@ -833,7 +859,8 @@ async function cmdDoctor(opts) {
   console.log('');
   console.log(`can run existing contracts (check, replay, faults): ${nodeOk ? 'yes' : 'no'}`);
   console.log(`can write and compile models (bend --check-only):  ${bend ? 'yes' : 'no'}`);
-  console.log(`can prove laws (verify-model):                      ${kernel === 'ok' ? 'yes' : 'no'}`);
+  const prove = kernel === 'ok' ? 'yes' : bend && opts.need !== 'prove' ? 'not checked' : 'no';
+  console.log(`can prove laws (verify-model):                      ${prove}`);
   return nodeOk && (opts.need !== 'prove' || kernel === 'ok') ? 0 : 2;
 }
 

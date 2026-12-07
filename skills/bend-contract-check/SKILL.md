@@ -2,7 +2,7 @@
 name: bend-contract-check
 description: Sketch a quick check of one behavior in an existing codebase (a function, component, submodule, feature or program) against a small independent Bend model. The runner drives the real code and the compiled model through the same events, compares them after every event on many traces, and reduces each disagreement to a short JSON replay. Proving the model's laws with the BendTT kernel and keeping the check in CI are optional later steps. The code under test can be in any language and is not changed. Use when the user wants to check a rule, state machine, ordering, precedence, time or boundary logic, or a reported bug against an independent model; asks for model checking, differential testing or formal verification of specific logic; or mentions Bend, BendTT or contractcheck. Not for ordinary unit tests or general code review.
 metadata:
-  version: "0.10.0"
+  version: "0.11.0"
   bend-version: "2.0.40"
   lean-version: "4.34.0"
 disable-model-invocation: true
@@ -46,9 +46,11 @@ Every report keeps these apart, so a reader can see what is proof and what is no
 
 Run `contractcheck doctor`. It reports which steps can run here. The Sketch needs Node 18+ (or Bun),
 Bend 2.0.40, and the application's own runtime when the code is not JavaScript. Prove also
-needs the BendTT kernel, which Bend builds once with Lean v4.34.0.
+needs the BendTT kernel, which Bend builds once with Lean v4.34.0; `doctor --need prove`
+checks it.
 
-If `doctor` finds Bend off `PATH`, use the `BEND` override it prints. If Bend or the kernel
+Every command finds Bend on `PATH` or in the local install (`~/.bend/bin/bend`, or
+`$BEND_HOME/bin/bend`). Set `BEND` only to use a different binary. If Bend or the kernel
 is missing, point to `references/install.md` (local install, telemetry off). Without Bend
 you can run an already compiled check, but you cannot compile a new model. Do not hand-write
 `model.mjs`. A hand-written JavaScript reference is a plain differential test: offer it only
@@ -59,6 +61,16 @@ If a command fails in a way that looks like a tool problem, run the self-test:
 transit example in `<skill>/examples/transit/`, so it needs `python3`).
 
 ## Sketch
+
+The Sketch has four gates. Do not start the work after a gate until it passes:
+
+1. The claim in `CONTRACT.md` names its sources and lists its open questions (step 2).
+2. The first transition of the model compiles (step 3).
+3. One named case reaches the real entry point, and `inspect` shows rows that would expose a
+   wrong outcome (step 5).
+4. The unmodified model agrees on the control cases before you run any mutant (step 6).
+
+After any change to the harness, the bridge or the code under test, pass gate 3 again.
 
 ### 1. Pick the behavior
 
@@ -77,15 +89,26 @@ contractcheck init --repo <repo> --name <snake_name> --harness python|js|rust|co
 `init` creates `<repo>/contracts/<name>/` with `CONTRACT.md`, `contract.mjs` and `model/`, plus a
 harness for the language of the code under test (`js` drives it in-process with `code.make()`;
 `command` is any other language). It never touches application code or existing files.
+A sketch is throwaway until the user asks for Keep. For a throwaway sketch, pass
+`--contracts-dir` a git-ignored folder, use that folder in place of `contracts/` below, and
+list it in the report so the user can delete it.
 
 Write the claim in `CONTRACT.md`: a few sentences on what should happen. For the user's own
 code, they decide what is right. If the rule belongs to someone else and is unclear, ask
 before you model: a model of the wrong rule proves nothing.
 
+Bound the claim with sources outside the decision logic: the ticket, bug report or pull
+request description that motivated the check, and the production caller that reaches the
+entry point. The caller shows which inputs and call paths actually occur, and which
+observable the user depends on. Record the sources and the commit you check
+(`git rev-parse --short HEAD`) in `CONTRACT.md`. Mark a rule that the sources leave open as
+an assumption, not a fact. After switching branches or pulling, run `check` again before
+you cite its result.
+
 ### 3. Write the model and compile it
 
-Read `references/bend-modeling.md` and the checked example
-`examples/transit/contracts/mbta_boarding/model/Model.bend`.
+Read `references/bend-modeling.md` §2, §3 and §6 to §8 (§4 and §5 are for Prove) and the
+checked example `examples/transit/contracts/mbta_boarding/model/Model.bend`.
 
 - A model copied from the code repeats its mistakes. Take input and output shapes from public
   signatures and exports only (grep the `pub`, `export` or `def` lines, with a few lines of
@@ -99,9 +122,15 @@ Read `references/bend-modeling.md` and the checked example
 - Values that the application computes never enter the model. Fixed inputs (a config, a
   timetable, an epoch origin) come from fixtures or the claim.
 
-Compile the first transition before writing the rest of the model.
+Compile the first transition before writing the rest of the model (gate 2).
 `references/bend-modeling.md` §3 starts with a complete, compilable fold. Compile again
-after changing the source; `check` runs the compiled file.
+after changing the source; `check` runs the compiled file. Two compile errors come up
+first, in models and in mutants alike:
+
+- "consumed more than once": a parameter, pattern variable or `let` name is used twice.
+  Mark it `+` (`+src: Src`, `case Con{+h, t}:`, `+x = f(a)`).
+- "an annotated term (cannot infer)": a `let` binds a bare constructor. Give it a type:
+  `+ok : Bool = True{}`.
 
 ```sh
 contractcheck compile --contract contracts/<name>    # model/Model.bend -> model/model.mjs; no kernel needed
@@ -118,7 +147,8 @@ contractcheck compile --contract contracts/<name>    # model/Model.bend -> model
   requests sent. Keep fixture setup and harness event decoding outside the operation under
   test: their failures are setup errors, not application rejections. The harness drives and
   observes; it does not decide the expected answer. See `references/adapter-api.md` §4 for
-  examples and language-specific recipes.
+  examples and language-specific recipes. For code inside a framework or an ORM, follow
+  §4 "Code inside a framework" before you write the first case.
 - Both must accept any subsequence of a case: reducing a failure deletes events.
 - The `python` and `rust` templates ship a `.gitignore` for their build output.
 
@@ -126,7 +156,7 @@ contractcheck compile --contract contracts/<name>    # model/Model.bend -> model
 
 Write `cases()` in `contract.mjs`. Cases are lists of JSON events, whatever the application's
 language. Start with one named, known-valid case that reaches the real entry point and
-produces a meaningful row. Inspect it before generating the corpus:
+produces a meaningful row. Inspect it before you write any generated cases (gate 3):
 
 ```sh
 contractcheck inspect --contract contracts/<name> --case <name-of-case>
@@ -145,7 +175,9 @@ cd <repo>
 contractcheck check --contract contracts/<name> --outdir contracts/<name>/replays/open
 ```
 
-Exit 0 = agreement, 1 = a behavioral difference, 2 = a setup, contract or tool error. `check`
+Exit 0 = agreement, 1 = a behavioral difference, 2 = a setup, contract or tool error. On a
+setup error the runner prints the harness's last stderr lines; it hides them otherwise
+(`CONTRACTCHECK_VERBOSE=1` streams them all). `check`
 runs every case and reports each distinct difference once (same field and values; up to 10),
 with how many traces show it. It reduces the first case of each and writes its replay to
 `--outdir` as `<case>.json` (rename one after the bug to keep it). `model` is the Bend
@@ -201,21 +233,22 @@ Claim: <one sentence>
 - On failure: <caller-visible consequence>; <replay path and model/code difference>;
   <cause, if established>; <recommended action and supporting evidence>.
 - Checked by execution: <the PASS or FAIL line, verbatim>.
-- Coverage: <requested rule> → <named case and entry point> → <mutant and result, or why none>.
-  Mark omitted rules **not checked**. Keep separate smoke checks out of differential totals.
+- Coverage: <requested rule> → <named case and entry point> → <mutants caught/run, or why
+  none>. Mark omitted rules **not checked**. Keep separate smoke checks out of differential
+  totals. Put the literal mutant edits in `CONTRACT.md`, not in the report.
 - Open questions: none | <question, the reading picked, replay>.
 - Not covered: <bridge choices>; out of scope: <items>.
 - Proven: nothing (Sketch) | <n> laws; law mutants: <old> -> <new>: CAUGHT | MISSED (Prove).
 - Next: <decision or fix needing approval, Prove or Keep if useful, or nothing>.
-- Files added: <list>. Application files changed: none.
+- Files added: <contract folder>. Application files changed: none.
 ```
 
 ## Prove (optional)
 
 For a rule that is subtle or that others will rely on: write laws about the model and check them
 with the BendTT kernel (`contractcheck init ... --prove`, then
-`contractcheck verify-model --contract ...`). Needs the kernel (`contractcheck doctor` says
-`can prove laws (verify-model): yes`). Steps: `references/prove-and-keep.md`.
+`contractcheck verify-model --contract ...`). Needs the kernel (`contractcheck doctor --need prove`
+says `can prove laws (verify-model): yes`). Steps: `references/prove-and-keep.md`.
 
 ## Keep (optional)
 

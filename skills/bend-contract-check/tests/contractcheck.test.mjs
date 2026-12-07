@@ -356,7 +356,8 @@ describe('process sides', () => {
   });
 
   test('a model process that dies, hangs or reports an error exits 2', () => {
-    for (const [script, message] of [['process.exit(3);', /exited before answering/],
+    for (const [script, message] of [["console.error('startup noise'); process.exit(3);",
+                                      /exited before answering[\s\S]*stderr line\(s\)[\s\S]*startup noise/],
                                      ['setInterval(() => {}, 1000);', /no reply after 1 s/],
                                      ["console.log(JSON.stringify({error: 'model refused'}));", /model refused/]]) {
       const base = tmpdir();
@@ -714,18 +715,31 @@ export const cases = () => [];`,
   assert.doesNotMatch(all.out, /after 1|model 3|model 4/);
 });
 
-test('doctor suggests local Bend without replacing an explicit override', t => {
+test('doctor and compile use local Bend without replacing an explicit override', t => {
   const base = tmpdir();
   t.after(() => fs.rmSync(base, {recursive: true, force: true}));
   fs.mkdirSync(path.join(base, 'bin'));
   const local = stubBend(path.join(base, 'bin'));
-  const env = {PATH: '', BEND: undefined, BEND_HOME: base};
+  write(base, {'c/model/Model.bend': 'def f(t: Nat) -> Nat:\n  t\n'});
+  // PATH holds only node, which the stub needs; Bend must come from BEND_HOME.
+  const env = {PATH: path.dirname(process.execPath), BEND: undefined, BEND_HOME: base};
   const run = cli(['doctor'], {env});
   assert.equal(run.code, 0, run.out);
-  assert.ok(run.out.includes(`BEND='${local}'`), run.out);
-  assert.doesNotMatch(run.out, /Install:/);
+  assert.ok(run.out.includes(`ok  bend ${local} bend 2.0.40`), run.out);
+  assert.equal(cli(['compile', '--contract', path.join(base, 'c')], {env}).code, 0);
   const explicit = cli(['doctor'], {env: {...env, BEND: '/explicit/missing'}});
   assert.doesNotMatch(explicit.out, new RegExp(local));
+  assert.notEqual(cli(['compile', '--contract', path.join(base, 'c')], {env: {...env, BEND: '/explicit/missing'}}).code, 0);
+});
+
+test('Bend runs with telemetry off unless the user set the variables', t => {
+  const base = tmpdir();
+  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  const stub = path.join(base, 'bend');
+  fs.writeFileSync(stub, '#!/bin/sh\necho "bend $BEND_NO_TELEMETRY/$DO_NOT_TRACK"\n', {mode: 0o755});
+  const env = {BEND: stub, BEND_NO_TELEMETRY: undefined, DO_NOT_TRACK: undefined};
+  assert.match(cli(['doctor'], {env}).out, /ok {2}bend \S+ bend 1\/1/);
+  assert.match(cli(['doctor'], {env: {...env, BEND_NO_TELEMETRY: '0'}}).out, /ok {2}bend \S+ bend 0\/1/);
 });
 
 // ------------------------------------------------------------------ inspect CLI

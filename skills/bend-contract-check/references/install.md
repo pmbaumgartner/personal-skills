@@ -1,7 +1,8 @@
 # Installing Bend and Lean, locally and without telemetry
 
-Read this when `contractcheck doctor` reports that `bend` or the kernel is missing. If it
-prints a `BEND=…` override for an existing install, use that before installing anything.
+Read this when `contractcheck doctor` reports that `bend` or the kernel is missing (only
+`doctor --need prove` checks the kernel). The runner already finds a local install in
+`~/.bend/bin` (or `$BEND_HOME/bin`).
 Running an already compiled contract needs Node and the application's runtime, not Bend;
 `check --mutant` is the exception because it compiles the control and the edits.
 
@@ -78,14 +79,28 @@ less "$D/install.sh"   # expect: one pinned version, a sha256 per platform, writ
 sh "$D/install.sh" && rm -rf "$D"
 ```
 
-Add to the file your shell reads for every shell, including non-interactive ones run by agents
-and CI (zsh: `~/.zshenv`; bash: `~/.bashrc` and `~/.bash_profile`):
+The runner needs nothing more: it finds `~/.bend/bin/bend`, and it sets
+`BEND_NO_TELEMETRY=1` and `DO_NOT_TRACK=1` on every Bend call unless you set them yourself.
+
+To run `bend` by hand (`bend guide`, `--check-only`), link it into a folder that is already on
+`PATH`. The link keeps Bend's files in `~/.bend`:
 
 ```sh
-export PATH="$HOME/.bend/bin:$PATH"
+mkdir -p ~/.local/bin && ln -sf ~/.bend/bin/bend ~/.local/bin/bend
+```
+
+Then turn off telemetry for those manual runs too:
+
+```sh
 export BEND_NO_TELEMETRY=1   # no daily update check to bend-lang.com
 export DO_NOT_TRACK=1        # bend runs on Bun: no crash-report uploads to bun.report
 ```
+
+Put these lines where every shell that runs `bend` sees them. Agents and CI usually run
+commands with `bash -c`, which reads neither `~/.bashrc` nor `~/.zshenv`. Such a shell
+inherits the environment of the program that started it. So for zsh users, `~/.zshenv`
+covers an agent started from a terminal, after the agent restarts. Otherwise, use the
+agent's or CI's own environment setting.
 
 To upgrade, repeat these steps instead of running `bend update`, then run `contractcheck doctor`.
 
