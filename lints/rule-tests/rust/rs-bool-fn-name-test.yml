@@ -1,6 +1,10 @@
 id: rs-bool-fn-name
 valid:
   - "pub fn has_children(nodes: usize) -> bool { true }"
+  - "pub fn can_retry(attempts: usize) -> bool { true }"
+  - "pub fn should_flush(pending: usize) -> bool { true }"
+  - "pub fn will_fit(len: usize) -> bool { true }"
+  - "pub fn was_seen(id: usize) -> bool { true }"
   - "pub fn contains(&self, offset: usize) -> bool { true }"
   - "pub fn starts_with(&self, prefix: &str) -> bool { true }"
   - "fn children(nodes: usize) -> bool { true }"
@@ -8,3 +12,4 @@ valid:
 invalid:
   - "pub fn children(nodes: usize) -> bool { true }"
   - "pub fn interpolate(&self) -> bool { true }"
+  - "pub fn candidate(&self) -> bool { true }"

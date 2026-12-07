@@ -16,7 +16,7 @@ rule:
         pattern: $NAME
         not:
           any:
-            - regex: '^(is_|has_|can_|should_|was_|will_|eq|ne|lt|le|gt|ge|any|all)(_|$)'
+            - regex: '^(is|has|can|should|was|will|eq|ne|lt|le|gt|ge|any|all)(_|$)'
             # third-person verbs read as questions: contains, matches, starts_with
             - regex: '^[a-z]+s(_|$)'
             - regex: '_(is|are|has|have|can|should|was|were)_'
