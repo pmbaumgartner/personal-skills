@@ -32,6 +32,14 @@ What does someone check by eye again and again that could be checked automatical
 
 What is the canonical data, in what units or frame of reference, and where is it stored? Do the chosen libraries and formats provide what the model needs, or does the project rebuild it around them? A run of bugs that share a shape, or conversion code in many places, often traces back to one model mismatch.
 
+### Fewer dimensions
+
+List the concepts the project names: its types, modes, options, commands, states, and special cases. Which of them vary together, or differ only by a parameter? Is there a smaller set that would generate all of them, the way a few principal components can account for most of the variation across many measurements? Projects accumulate distinctions one decision at a time, so the idea often carries more variation than it needs, and each extra distinction costs code, documentation, and a choice the user has to make.
+
+The useful reframe here is not a cleanup but a different way of understanding the thing, under which several current concepts are instances of one and some current problems stop existing. Test it by deriving the existing cases from the smaller set. It is real if the cases that matter fall out and the ones that don't are ones nobody relies on. It is not if it only renames the parts, quietly drops cases users depend on, or needs exceptions bolted back on.
+
+A fresh reader sees every concept but only some of the cases, so simplifications look better from outside than they are. Before proposing one, collect the cases from tests, issues, and history: a distinction added in response to a bug or a user request is paying for a case. Concepts that match the field's established vocabulary are cheap for the people who use them. When every concept pays for cases you can point to, the current frame may already be the simple version; say so and name what each concept is paying for.
+
 ### Stated intent against what exists
 
 Compare the written goal, audience, and principles with what is built and planned. Plans drift from goals as they are split into tasks, so check the plan against the goal, not the tasks against the plan.

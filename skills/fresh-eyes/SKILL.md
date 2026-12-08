@@ -10,7 +10,7 @@ Find the one or two things this project isn't thinking about that would most imp
 
 This pays off most before a plan turns into tasks or a long autonomous run. Costly detours usually start from a premise nobody re-examined once work began, and they get more expensive with every step built on it.
 
-Look for opportunities and reframes, not risks or code-review findings. Removing something, replacing it, or building on someone else's work counts as much as adding something. Advice alone does not authorize edits.
+Look for opportunities and reframes, not risks or code-review findings. Removing something, replacing it, or building on someone else's work counts as much as adding something. Often the best result of a fresh look is a simpler understanding rather than a new piece: a different way of seeing the same idea in which several of its concepts turn out to be one. Advice alone does not authorize edits.
 
 ## 1. Find the goal before reading the plan
 
@@ -44,7 +44,7 @@ Generate 10 to 15 candidates before judging any. Include ones that seem unlikely
 - **Building it**: what would make development faster, cheaper, or better informed.
 - **The result**: what would make it better for the people who use it.
 
-Read [Lenses](references/lenses.md) and run its primary lenses against the project. They name the kinds of idea tunnel vision most often hides: how comparable work solves the problem, what something else already owns, the check that could settle a premise, whether the feedback loop exercises the real thing, the core model, stated intent against what exists, and what you would build today. Use its other moves when the candidates still cluster in one area.
+Read [Lenses](references/lenses.md) and run its primary lenses against the project. They name the kinds of idea tunnel vision most often hides: how comparable work solves the problem, what something else already owns, the check that could settle a premise, whether the feedback loop exercises the real thing, the core model, whether fewer concepts would cover the same ground, stated intent against what exists, and what you would build today. Use its other moves when the candidates still cluster in one area.
 
 ## 4. Cut to one or two
 
@@ -55,7 +55,7 @@ Drop a candidate when it is:
 - **Unchecked**: it rests on a fact you could verify (does the API exist, is hot reload already set up). Check it, then keep or drop it.
 - **Overriding unwritten intent**: it reverses a choice that looks deliberate but isn't written down, such as a visual style, a density, or a scope limit. Name the missing statement of intent instead, and let the user settle it.
 
-Rank the survivors by payoff toward the restated goal against the cost of trying them. Estimate cost from how fast work actually goes in this project (commit history shows the pace), not from habit: overestimating what a replacement would cost is a common way the current frame survives. Prefer the candidate that changes the most downstream work; between comparable candidates, prefer one that changes the frame over a tweak inside it. Keep one or two.
+Rank the survivors by payoff toward the restated goal against the cost of trying them. Estimate cost from how fast work actually goes in this project (commit history shows the pace), not from habit: overestimating what a replacement would cost is a common way the current frame survives. Prefer the candidate that changes the most downstream work; between comparable candidates, prefer one that changes the frame over a tweak inside it, and a frame that accounts for what exists with fewer concepts over one that adds to them. Keep one or two.
 
 If nothing clears the bar, say the current frame looks sound and name the closest candidate. Do not invent a blind spot to have something to say.
 
@@ -65,7 +65,7 @@ Open with one line restating the goal as you read it, so the user can correct a 
 
 - **What we're missing**: one sentence.
 - **Why it was hard to see**: the assumption or concept that hid it.
-- **Why it pays off**: tied to the goal, with the evidence (files, observations, checks you ran).
+- **Why it pays off**: tied to the goal, with the evidence (files, observations, checks you ran). For a simplification, name the concepts it merges or makes unnecessary.
 - **Cheapest way to test it**: a concrete first step and the result that would confirm or kill it.
 
 Optionally end with one line naming two or three runners-up. Keep the whole report under a page and leave out the rest of the candidate list. A reframe that changes the goal or scope is a proposal; the choice is the user's.

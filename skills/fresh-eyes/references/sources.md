@@ -8,6 +8,11 @@ The skill's steps are an original synthesis informed by these sources, not a met
 - **Abraham Luchins, "Mechanization in problem solving: The effect of Einstellung," *Psychological Monographs* 54(6), 1942.** People who learned one working method kept applying it after a simpler one became available. This is the older root of "tunnel vision on our current concepts".
 - **Thomas Wedell-Wedellsborg, ["Are You Solving the Right Problems?"](https://hbr.org/2017/01/are-you-solving-the-right-problems), *Harvard Business Review*, 2017.** Practices for reframing, including looking outside the frame, rethinking the goal, and examining bright spots. Expanded in his book *What's Your Problem?* (2020).
 
+## Parsimony
+
+- **Frederick Brooks, *The Mythical Man-Month*, 1975, chapter 4.** Argues that conceptual integrity, a design that follows one coherent set of ideas, matters more than any individual feature. The fewer-dimensions lens and the preference for frames with fewer concepts follow from this.
+- **Jorma Rissanen, "Modeling by shortest data description," *Automatica* 14(5), 1978.** The minimum description length principle: prefer the model that gives the shortest combined description of itself and the data. It is the formal version of asking for a smaller set of concepts that still accounts for every case that matters.
+
 ## Debiasing
 
 - **Charles Lord, Mark Lepper, and Elizabeth Preston, "Considering the opposite: A corrective strategy for social judgment," *Journal of Personality and Social Psychology* 47(6), 1984.** Asking people to consider the opposite reduced biased judgment more than asking them to be fair and unbiased. This is why the skill names specific moves rather than asking for open-mindedness.
