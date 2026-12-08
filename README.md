@@ -10,6 +10,8 @@ This repository continues the history of `kata-workflow`.
 - `complexity-diff-review`: how a commit, pull request or branch changed per-function complexity.
 - `context-file-audit`: review `CLAUDE.md`, `AGENTS.md` and similar files and propose a leaner version.
 - `evidence-based-design-review`: structural simplifications backed by SCC history and graph evidence.
+- `frontend-design-plus`: design or review web UI with a subject-grounded direction, and audit it
+  for generated-UI smells.
 - `fresh-eyes`: the one or two things a project isn't thinking about that would make it much
   easier to build or much better to use.
 - `grug-consult`: Grug-style advice on unnecessary complexity and the simplest adequate solution.

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Frontend Design Plus"
+  short_description: "Distinctive, subject-grounded web UI without generated-design smells"
+  default_prompt: "Use $frontend-design-plus to design this interface and audit it for UI smells."
+policy:
+  allow_implicit_invocation: true
