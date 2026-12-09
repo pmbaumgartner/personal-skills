@@ -35,7 +35,10 @@ write that as `$SKILL_DIR/scripts/rex-delegate`.
    ```
 
    It prints each agent's default model and effort from its settings files, or
-   `unset` when the agent picks its own. Tell the user and ask whether to keep
+   `unset` when the agent picks its own. It reads DIR's settings files as they
+   are, including untracked ones such as `.claude/settings.local.json`; a
+   worktree run sees only those committed at `HEAD`, and `run` prints what the
+   delegate will use. Tell the user and ask whether to keep
    those or pass others: a default can be slower or costlier than the task
    needs. When they named only one of the two, leave the other at its default
    without asking, and say what that default is when you report the run
@@ -50,11 +53,13 @@ write that as `$SKILL_DIR/scripts/rex-delegate`.
 3. Start it.
 
    ```sh
-   "$SKILL_DIR/scripts/rex-delegate" run [--cwd DIR] [--here] [--close] \
+   "$SKILL_DIR/scripts/rex-delegate" run [--cwd DIR] [--here] [--keep] \
      [--title TEXT] [--model MODEL] [--effort LEVEL] AGENT PROMPT_FILE
    ```
 
-   It prints the run directory and returns immediately. Shell variables may not
+   It prints the run directory, then the model and effort the delegate will
+   use, and returns immediately. If those differ from what the user agreed to,
+   tell them. Shell variables may not
    last from one command to the next, so keep that path and pass it literally;
    `$run_dir` below stands for it. Pass `-` as PROMPT_FILE to pipe the prompt
    in, as from a heredoc; `run` reads until standard input closes. Start
@@ -64,9 +69,10 @@ write that as `$SKILL_DIR/scripts/rex-delegate`.
    uses its defaults. Pi takes `provider/model` or a model pattern.
 
    `--title` names the tab, as in "codex: TITLE"; without it, the prompt's first
-   line is used. Give a few words that tell runs apart. `--close` closes the tab
-   when the agent succeeds; a failed or interrupted run stays open to inspect.
-   Use it when the user asks for tabs to close or you start many runs.
+   line is used. Give a few words that tell runs apart. The tab closes when the
+   agent succeeds; a failed or interrupted run stays open to inspect. `--keep`
+   keeps a successful run's tab open too; use it when the user wants to watch
+   or read a run's transcript afterwards.
 4. Collect the result:
 
    ```sh

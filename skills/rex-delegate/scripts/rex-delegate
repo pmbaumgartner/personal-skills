@@ -10,16 +10,17 @@ changes_lines=20
 
 # Shared with the EXIT traps, so not local.
 agent="" title="" id="" run_dir="" top="" agent_pid=""
+agents=(claude codex pi agy)
 
 usage() {
   cat >&2 <<'EOF'
-usage: rex-delegate run [--here] [--close] [--cwd DIR] [--title TEXT]
+usage: rex-delegate run [--here] [--keep] [--cwd DIR] [--title TEXT]
                         [--model MODEL] [--effort LEVEL] AGENT PROMPT_FILE|-
        rex-delegate wait [--for DURATION] RUN_DIR
        rex-delegate clean [--force] RUN_DIR
        rex-delegate defaults [--cwd DIR] [AGENT...]
-AGENT is claude, codex, pi, or agy.
 EOF
+  echo "AGENT is one of: ${agents[*]}." >&2
   exit 2
 }
 
@@ -39,7 +40,7 @@ show() {
 # Report state to Rex (OSC 7501), which shows it on the tab.
 report_status() {
   local msg
-  msg=$(printf '%s' "$2" | LC_ALL=C tr -d '\000-\037\177' | base64 | tr -d '\n')
+  msg=$(printf '%s' "$2" | base64 | tr -d '\n')
   printf '\033]7501;state=%s:app=%s:msg=%s\007' "$1" "$agent" "$msg"
 }
 
@@ -58,51 +59,52 @@ place_after_parent() {
   fi
 }
 
-# Print "MODEL<tab>EFFORT" that AGENT would use in DIR without overrides, each
-# empty when no setting names one. These are the settings files the agents
-# read; command-line overrides and managed settings are not consulted.
-agent_defaults() {
-  local agent=$1 dir=$2 root f model="" effort=""
-  root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || root=$dir
-  case $agent in
-    claude)
-      for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" \
-        "$root/.claude/settings.json" "$root/.claude/settings.local.json"; do
-        [ -f "$f" ] || continue
-        model=$(jq -r --arg v "$model" '.model // $v' "$f")
-        effort=$(jq -r --arg v "$effort" '.effortLevel // $v' "$f")
-      done
-      model=${ANTHROPIC_MODEL:-$model}
-      effort=${CLAUDE_CODE_EFFORT_LEVEL:-$effort}
-      printf '%s\t%s\n' "$model" "$effort"
-      ;;
-    codex)
-      f="${CODEX_HOME:-$HOME/.codex}/config.toml"
-      if [ -f "$f" ]; then codex_defaults "$f"; else printf '\t\n'; fi
-      ;;
-    pi)
-      local provider="" name=""
-      for f in "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json" "$dir/.pi/settings.json"; do
-        [ -f "$f" ] || continue
-        provider=$(jq -r --arg v "$provider" '.defaultProvider // $v' "$f")
-        name=$(jq -r --arg v "$name" '.defaultModel // $v' "$f")
-        effort=$(jq -r --arg v "$effort" '.defaultThinkingLevel // $v' "$f")
-      done
-      if [ -n "$name" ]; then model=${provider:+$provider/}$name; fi
-      printf '%s\t%s\n' "$model" "$effort"
-      ;;
-    agy)
-      # The model setting names the effort too, as in "Gemini 4 Neon (High)".
-      f="$HOME/.gemini/antigravity-cli/settings.json"
-      if [ -f "$f" ]; then model=$(jq -r '.model // ""' "$f"); fi
-      printf '%s\t\n' "$model"
-      ;;
-  esac
+# Agents. Each name in $agents has three functions:
+#   NAME_defaults DIR       Print "MODEL<tab>EFFORT" that the agent would use in
+#                           DIR without overrides, each empty when no setting
+#                           names one. These are the settings files the agent
+#                           reads; command-line overrides and managed settings
+#                           are not consulted.
+#   NAME_env                Print the environment variables NAME_defaults reads.
+#                           The tab is given them, so the agent uses the
+#                           settings that were reported.
+#   NAME_exec MODEL EFFORT  Run the agent on $run_dir/prompt.md in the current
+#                           directory, leaving its final message in
+#                           $run_dir/result.md. An empty MODEL or EFFORT leaves
+#                           the agent's own default.
+
+is_agent() {
+  local a
+  for a in "${agents[@]}"; do [ "$1" != "$a" ] || return 0; done
+  return 1
 }
 
-# Read model and model_reasoning_effort from a Codex config.toml, letting the
-# selected profile's values win over the top-level ones.
+claude_env() { echo ANTHROPIC_MODEL CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CONFIG_DIR; }
+
+claude_defaults() {
+  local root f model="" effort=""
+  root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || root=$1
+  for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" \
+    "$root/.claude/settings.json" "$root/.claude/settings.local.json"; do
+    [ -f "$f" ] || continue
+    model=$(jq -r --arg v "$model" '.model // $v' "$f")
+    effort=$(jq -r --arg v "$effort" '.effortLevel // $v' "$f")
+  done
+  printf '%s\t%s\n' "${ANTHROPIC_MODEL:-$model}" "${CLAUDE_CODE_EFFORT_LEVEL:-$effort}"
+}
+
+claude_exec() {
+  claude -p --permission-mode auto --permission-prompts none --add-dir "$run_dir" \
+    ${1:+--model "$1"} ${2:+--effort "$2"} <"$run_dir/prompt.md" | tee "$run_dir/result.md"
+}
+
+codex_env() { echo CODEX_HOME; }
+
+# Read model and model_reasoning_effort from config.toml, letting the selected
+# profile's values win over the top-level ones.
 codex_defaults() {
+  local f="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  if [ ! -f "$f" ]; then printf '\t\n'; return; fi
   awk '
     /^[[:space:]]*\[/ {
       table = $0
@@ -122,7 +124,47 @@ codex_defaults() {
       if ((p SUBSEP "model") in v) m = v[p SUBSEP "model"]
       if ((p SUBSEP "model_reasoning_effort") in v) e = v[p SUBSEP "model_reasoning_effort"]
       printf "%s\t%s\n", m, e
-    }' "$1"
+    }' "$f"
+}
+
+codex_exec() {
+  codex exec -s workspace-write --add-dir "$run_dir" --skip-git-repo-check \
+    ${1:+-m "$1"} ${2:+-c "model_reasoning_effort=\"$2\""} -o "$run_dir/result.md" - <"$run_dir/prompt.md"
+}
+
+pi_env() { echo PI_CODING_AGENT_DIR; }
+
+pi_defaults() {
+  local f provider="" name="" effort=""
+  for f in "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json" "$1/.pi/settings.json"; do
+    [ -f "$f" ] || continue
+    provider=$(jq -r --arg v "$provider" '.defaultProvider // $v' "$f")
+    name=$(jq -r --arg v "$name" '.defaultModel // $v' "$f")
+    effort=$(jq -r --arg v "$effort" '.defaultThinkingLevel // $v' "$f")
+  done
+  printf '%s\t%s\n' "${name:+${provider:+$provider/}$name}" "$effort"
+}
+
+pi_exec() {
+  pi -p ${1:+--model "$1"} ${2:+--thinking "$2"} "@$run_dir/prompt.md" | tee "$run_dir/result.md"
+}
+
+agy_env() { :; }
+
+# The model setting names the effort too, as in "Gemini 4 Neon (High)".
+agy_defaults() {
+  local f="$HOME/.gemini/antigravity-cli/settings.json" model=""
+  if [ -f "$f" ]; then model=$(jq -r '.model // ""' "$f"); fi
+  printf '%s\t\n' "$model"
+}
+
+# agy reads the prompt only from its flag; the = form keeps a prompt that
+# starts with "-" from being taken for a flag. It gets no --add-dir for the run
+# directory: agy runs its commands in an added directory instead of the current
+# one, and it can write report.md without it.
+agy_exec() {
+  agy --dangerously-skip-permissions ${1:+--model "$1"} ${2:+--effort "$2"} \
+    --print="$(cat "$run_dir/prompt.md")" </dev/null | tee "$run_dir/result.md"
 }
 
 # Describe a model or effort setting: the override if given, else the default.
@@ -138,10 +180,10 @@ cmd_defaults() {
     shift 2
   fi
   cwd=$(cd -- "$cwd" && pwd)
-  [ $# -gt 0 ] || set -- claude codex pi agy
+  [ $# -gt 0 ] || set -- "${agents[@]}"
   for a in "$@"; do
-    case $a in claude | codex | pi | agy) ;; *) die "unknown agent: $a" ;; esac
-    d=$(agent_defaults "$a" "$cwd")
+    is_agent "$a" || die "unknown agent: $a"
+    d=$("${a}_defaults" "$cwd")
     model=${d%%	*} effort=${d#*	}
     echo "$a: model ${model:-unset}, effort ${effort:-unset}"
   done
@@ -156,13 +198,26 @@ rollback() {
   rm -rf "$run_dir"
 }
 
+# Print the tab title: $1 if given, else the prompt's first nonblank line,
+# without control characters or surrounding blanks, cut to 48 characters. jq
+# counts characters whatever the locale and replaces invalid UTF-8.
+make_title() {
+  jq -Rrs --arg title "$1" '
+    def strip: gsub("[[:cntrl:]]"; "") | gsub("^\\s+|\\s+$"; "");
+    ($title | strip) as $t
+    | if $t != "" then $t
+      else first(split("\n")[] | select(test("\\S"))) // "" | strip | sub("^[\\s#*-]+"; "")
+      end
+    | if . == "" then "task" elif length > 48 then .[:47] + "…" else . end' "$run_dir/prompt.md"
+}
+
 cmd_run() {
-  local here=0 close=0 cwd=$PWD prompt workdir rel="" tool out model="" effort="" d block scope v
+  local here=0 keep=0 cwd=$PWD prompt workdir rel="" tool out model="" effort="" d block scope v
   local env_args=(--env PATH)
   while [ $# -gt 0 ]; do
     case $1 in
       --here) here=1; shift ;;
-      --close) close=1; shift ;;
+      --keep) keep=1; shift ;;
       --cwd) [ $# -ge 2 ] || usage; cwd=$2; shift 2 ;;
       --title) [ $# -ge 2 ] || usage; title=$2; shift 2 ;;
       --model) [ $# -ge 2 ] || usage; model=$2; shift 2 ;;
@@ -175,7 +230,7 @@ cmd_run() {
   [ $# -eq 2 ] || usage
   agent=$1
   prompt=$2
-  case $agent in claude | codex | pi | agy) ;; *) die "unknown agent: $agent" ;; esac
+  is_agent "$agent" || die "unknown agent: $agent"
   for tool in "$agent" git jq rex; do
     command -v "$tool" >/dev/null || die "$tool is not on PATH"
   done
@@ -211,13 +266,7 @@ cmd_run() {
 
   if [ "$prompt" = - ]; then cat >"$run_dir/prompt.md"; else cat <"$prompt" >"$run_dir/prompt.md"; fi
   LC_ALL=C grep -q '[^[:space:]]' "$run_dir/prompt.md" || die "the prompt is empty"
-  # jq counts characters whatever the locale and replaces invalid UTF-8.
-  title=$(printf '%s' "$title" | jq -Rrs 'gsub("[[:cntrl:]]"; "") | gsub("^\\s+|\\s+$"; "")')
-  if [ -z "$title" ]; then
-    title=$(LC_ALL=C grep -m1 '[^[:space:]]' "$run_dir/prompt.md" |
-      jq -Rr 'gsub("[[:cntrl:]]"; "") | sub("^[\\s#*-]+"; "") | sub("\\s+$"; "")')
-  fi
-  title=$(printf '%s' "$title" | jq -Rrs 'if length > 48 then .[:47] + "…" elif . == "" then "task" else . end')
+  title=$(make_title "$title")
 
   if [ "$here" -eq 1 ]; then
     scope="You are in the caller's own checkout, $workdir. Do not
@@ -242,13 +291,13 @@ EOF
   printf '%s\n' "$title" >"$run_dir/title"
   printf '%s\n' "$model" >"$run_dir/model"
   printf '%s\n' "$effort" >"$run_dir/effort"
-  d=$(agent_defaults "$agent" "$workdir")
+  d=$("${agent}_defaults" "$workdir")
   printf 'model: %s  effort: %s\n' "$(describe "$model" "${d%%	*}")" "$(describe "$effort" "${d#*	}")" >"$run_dir/settings"
-  if [ "$close" -eq 1 ]; then : >"$run_dir/close"; fi
+  if [ "$keep" -eq 1 ]; then : >"$run_dir/keep"; fi
 
   # The tab does not inherit this shell's environment. Pass on what the
   # settings lookup above read, so the agent uses the model it reported.
-  for v in ANTHROPIC_MODEL CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR; do
+  for v in $("${agent}_env"); do
     if [ -n "${!v:-}" ]; then env_args+=(--env "$v"); fi
   done
 
@@ -266,6 +315,7 @@ EOF
   fi
   place_after_parent "$(printf '%s\n' "$out" | jq -r '.window_id')" 2>/dev/null || true
   printf '%s\n' "$run_dir"
+  cat "$run_dir/settings"
 }
 
 # Record the exit status for wait, even when the run is interrupted.
@@ -281,7 +331,8 @@ finish() {
   echo
   echo "rex-delegate: $agent exited $status"
   # REX_BLOCK here is the delegate's own tab, which Rex set when it opened.
-  if [ "$status" -eq 0 ] && [ -f "$run_dir/close" ]; then
+  # A successful run closes its tab unless started with --keep; a failed one stays open to inspect.
+  if [ "$status" -eq 0 ] && [ ! -f "$run_dir/keep" ]; then
     rex block close "$REX_BLOCK" >/dev/null 2>&1 || true
   fi
 }
@@ -331,40 +382,6 @@ stop() {
   exit "$1"
 }
 
-run_agent() {
-  local workdir=$1 model effort
-  local args=()
-  model=$(cat "$run_dir/model")
-  effort=$(cat "$run_dir/effort")
-  case $agent in
-    claude)
-      if [ -n "$model" ]; then args+=(--model "$model"); fi
-      if [ -n "$effort" ]; then args+=(--effort "$effort"); fi
-      claude -p --permission-mode auto --permission-prompts none --add-dir "$run_dir" \
-        ${args[@]+"${args[@]}"} <"$run_dir/prompt.md" | tee "$run_dir/result.md"
-      ;;
-    codex)
-      if [ -n "$model" ]; then args+=(-m "$model"); fi
-      if [ -n "$effort" ]; then args+=(-c "model_reasoning_effort=\"$effort\""); fi
-      codex exec -C "$workdir" -s workspace-write --add-dir "$run_dir" --skip-git-repo-check \
-        ${args[@]+"${args[@]}"} -o "$run_dir/result.md" - <"$run_dir/prompt.md"
-      ;;
-    pi)
-      if [ -n "$model" ]; then args+=(--model "$model"); fi
-      if [ -n "$effort" ]; then args+=(--thinking "$effort"); fi
-      pi -p ${args[@]+"${args[@]}"} "@$run_dir/prompt.md" | tee "$run_dir/result.md"
-      ;;
-    agy)
-      if [ -n "$model" ]; then args+=(--model "$model"); fi
-      if [ -n "$effort" ]; then args+=(--effort "$effort"); fi
-      # agy reads the prompt only from its flag; the = form keeps a prompt
-      # that starts with "-" from being taken for a flag.
-      agy --dangerously-skip-permissions --add-dir "$run_dir" ${args[@]+"${args[@]}"} \
-        --print="$(cat "$run_dir/prompt.md")" </dev/null | tee "$run_dir/result.md"
-      ;;
-  esac
-}
-
 cmd_exec() {
   local workdir status=0
   run_dir=$1
@@ -383,7 +400,7 @@ cmd_exec() {
   echo "rex-delegate: $agent in $workdir ($(cat "$run_dir/settings"))"
   echo "rex-delegate: result -> $run_dir/result.md"
   echo
-  run_agent "$workdir" &
+  "${agent}_exec" "$(cat "$run_dir/model")" "$(cat "$run_dir/effort")" &
   agent_pid=$!
   wait "$agent_pid" || status=$?
   agent_pid=""
@@ -402,11 +419,7 @@ cmd_wait() {
   block=$(cat "$run_dir/block" 2>/dev/null) && [ -n "$block" ] ||
     die "not a run directory, or its tab never started: $run_dir"
   if [ ! -f "$run_dir/exit" ]; then
-    if [ -n "$dur" ]; then
-      err=$(rex wait -s "$block" --for "$dur" "$block" 2>&1 >/dev/null) || rc=$?
-    else
-      err=$(rex wait -s "$block" "$block" 2>&1 >/dev/null) || rc=$?
-    fi
+    err=$(rex wait -s "$block" ${dur:+--for "$dur"} "$block" 2>&1 >/dev/null) || rc=$?
   fi
   if [ ! -f "$run_dir/exit" ]; then
     case $err in
@@ -487,7 +500,7 @@ cmd_clean() {
       die "not cleaning; --force discards them"
     fi
   fi
-  # A tab that is already closed, as with --close, is not an error.
+  # A tab that is already closed, as after a successful run, is not an error.
   block=$(cat "$run_dir/block" 2>/dev/null || true)
   if [ -n "$block" ]; then rex block close "$block" >/dev/null 2>&1 || true; fi
   if [ -n "$git_dir" ]; then
