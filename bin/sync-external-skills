@@ -21,6 +21,7 @@ ROBOREV_PATH = "internal/prompt/analyze"
 ANTHROPIC_PATH = "skills/skill-creator"
 CODEX_PATH = "codex-rs/skills/src/assets/samples/skill-creator"
 HUMANLAYER_PATH = "plugins/show-me/skills/show-me"
+ADHD_PATH = "skills/i-have-adhd"
 DESCRIPTIONS = {
     "api-design": "Review public API consistency, naming, signatures, and usability.",
     "architecture": "Review module organization, dependency flow, and architectural boundaries.",
@@ -85,6 +86,26 @@ def rename_skill_frontmatter(content, old_name, new_name):
         raise ValueError(f"Unexpected SKILL.md frontmatter (expected name: {old_name})")
     replacement = f"---\nname: {new_name}\n".encode()
     return replacement + content[len(expected) :]
+
+
+def allow_model_invocation(files, skill):
+    """Flip an upstream manual-only skill to automatic for Claude Code, Pi and Codex."""
+    for name, old, new in (
+        (
+            "SKILL.md",
+            b"\ndisable-model-invocation: true\n",
+            b"\ndisable-model-invocation: false\n",
+        ),
+        (
+            "agents/openai.yaml",
+            b"\n  allow_implicit_invocation: false\n",
+            b"\n  allow_implicit_invocation: true\n",
+        ),
+    ):
+        path = f"skills/{skill}/{name}"
+        if files.get(path, b"").count(old) != 1:
+            raise ValueError(f"Unexpected invocation setting in upstream {path}")
+        files[path] = files[path].replace(old, new)
 
 
 def collect_skill_tree(
@@ -211,6 +232,25 @@ def collect():
             )
         )
         files["skills/show-me/LICENSE.txt"] = (humanlayer / "LICENSE").read_bytes()
+
+        adhd, sources["i-have-adhd"] = snapshot(
+            parent,
+            "i-have-adhd",
+            "https://github.com/ayghri/i-have-adhd.git",
+            ADHD_PATH,
+        )
+        revision = sources["i-have-adhd"]["revision"]
+        files.update(
+            collect_skill_tree(
+                adhd / ADHD_PATH,
+                "i-have-adhd",
+                upstream_name="i-have-adhd",
+                source_label="i-have-adhd",
+                source_url=f"https://github.com/ayghri/i-have-adhd/tree/{revision}/{ADHD_PATH}",
+            )
+        )
+        files["skills/i-have-adhd/LICENSE.txt"] = (adhd / "LICENSE").read_bytes()
+        allow_model_invocation(files, "i-have-adhd")
     return sources, files
 
 

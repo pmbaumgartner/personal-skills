@@ -126,6 +126,9 @@ The script requires uv and Git. It fetches `main` from:
   `SKILL.md` frontmatter `name` to `skill-creator-codex`.
 - [HumanLayer skills](https://github.com/humanlayer/skills/tree/main/plugins/show-me/skills/show-me):
   copies `show-me` and its supporting files, adding the repository license.
+- [i-have-adhd](https://github.com/ayghri/i-have-adhd/tree/main/skills/i-have-adhd):
+  copies `i-have-adhd` and its supporting files, adding the repository license, and
+  switches its invocation from `manual` to `auto` so agents can use it on their own.
 
 Upstream licenses are included with each skill. `external-skills.lock.json`
 records source commits and generated-file hashes. Review and commit the resulting

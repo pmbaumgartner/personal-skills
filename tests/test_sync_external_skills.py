@@ -66,6 +66,16 @@ class SyncTests(unittest.TestCase):
         (show_me / "agents/openai.yaml").write_bytes(b"policy: {}\n")
         (humanlayer / "LICENSE").write_bytes(b"HumanLayer license\n")
 
+        adhd = self.root / "i-have-adhd"
+        (adhd / cli.ADHD_PATH / "agents").mkdir(parents=True)
+        (adhd / cli.ADHD_PATH / "SKILL.md").write_bytes(
+            b"---\nname: i-have-adhd\ndisable-model-invocation: true\n---\n\nNext.\n"
+        )
+        (adhd / cli.ADHD_PATH / "agents/openai.yaml").write_bytes(
+            b"policy:\n  allow_implicit_invocation: false\n"
+        )
+        (adhd / "LICENSE").write_bytes(b"ADHD license\n")
+
         def snapshot(_parent, name, repository, path):
             return self.root / name, {
                 "repository": repository,
@@ -129,7 +139,20 @@ class SyncTests(unittest.TestCase):
             "https://github.com/humanlayer/skills/tree/abc123/plugins/show-me/skills/show-me",
             files["skills/show-me/SOURCE.md"].decode(),
         )
-        self.assertEqual(len(files), 21)
+        self.assertEqual(
+            files["skills/i-have-adhd/SKILL.md"],
+            b"---\nname: i-have-adhd\ndisable-model-invocation: false\n---\n\nNext.\n",
+        )
+        self.assertEqual(
+            files["skills/i-have-adhd/agents/openai.yaml"],
+            b"policy:\n  allow_implicit_invocation: true\n",
+        )
+        self.assertEqual(files["skills/i-have-adhd/LICENSE.txt"], b"ADHD license\n")
+        self.assertIn(
+            "https://github.com/ayghri/i-have-adhd/tree/abc123/skills/i-have-adhd",
+            files["skills/i-have-adhd/SOURCE.md"].decode(),
+        )
+        self.assertEqual(len(files), 25)
         self.assertEqual(sources["roborev"]["revision"], "abc123")
         self.assertEqual(sources["anthropic"]["revision"], "abc123")
         self.assertEqual(sources["codex"]["revision"], "abc123")

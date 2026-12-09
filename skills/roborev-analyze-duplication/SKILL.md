@@ -7,7 +7,7 @@ description: "Find code duplication and suggest consolidation. Use for roborev d
 
 Read the files in the scope requested by the user before applying the instructions below. Report findings; do not modify code unless the user asks for changes.
 
-Source: [duplication.txt](https://github.com/kenn-io/roborev/blob/07d40a249d5cff617ac9b10b273c6a587ec8bf8f/internal/prompt/analyze/duplication.txt). The upstream prompt below is preserved verbatim.
+Source: [duplication.txt](https://github.com/kenn-io/roborev/blob/2835aff3ea5b8f5520cf6a48fbc5d25bc6915827/internal/prompt/analyze/duplication.txt). The upstream prompt below is preserved verbatim.
 
 ## Instructions
 
