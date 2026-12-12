@@ -24,6 +24,7 @@ This repository continues the history of `kata-workflow`.
 - `rex-delegate`: hand a self-contained task to another agent in a background Rex tab, then
   collect its result.
 - `rex-tui-test` exercises keyboard input, focus and live resizing in a disposable Rex session.
+  Its optional `rex-shot` command saves the visible pane as a PNG or animated GIF.
 - `term-alignment`: find unclear or competing project terms and apply the names you choose.
 - `test-audit-lite`: quickly find tests that cost more than they protect.
 - `test-rederivation`: re-derive what the tests should be without seeing them, then compare.
@@ -53,6 +54,18 @@ Claude Code shares the active collection through
 if `~/.claude/skills` does not already exist. Other agents need to be configured
 to discover the shared collection; their separate skill directories are not
 changed by this tool.
+
+### Optional Rex screenshots
+
+With Rex, Node.js 22+ and npm on PATH, run these commands from the repository
+root to install the helper and check it independently of any TUI project.
+
+```sh
+npm ci --prefix skills/rex-tui-test/scripts
+npm test --prefix skills/rex-tui-test/scripts
+ln -s "$PWD/skills/rex-tui-test/scripts/rex-shot" ~/.local/bin/rex-shot
+rex-shot --help
+```
 
 ## Commands
 

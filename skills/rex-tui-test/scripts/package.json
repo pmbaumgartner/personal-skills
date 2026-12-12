@@ -1,0 +1,14 @@
+{
+  "name": "rex-shot",
+  "private": true,
+  "type": "module",
+  "bin": { "rex-shot": "rex-shot" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test rex-shot.test.mjs" },
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "anser": "2.4.0",
+    "jetbrains-mono": "1.0.6",
+    "string-width": "8.1.0"
+  }
+}

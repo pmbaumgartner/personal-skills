@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
+
+const usage = `Capture the visible rows of a Rex terminal.
+
+  rex-shot -s SESSION -b BLOCK -o FILE.png
+  rex-shot -s SESSION -b BLOCK -o FILE.gif [--seconds 5]
+
+Use the full session and block IDs. The pane must stay the same size.
+GIF duration is 0.1 to 60 seconds. Existing files are never replaced.`;
+
+function rex(...args) {
+  return execFileSync("rex", args, {
+    encoding: "utf8",
+    maxBuffer: 128 * 1024 * 1024,
+    timeout: 15000,
+    stdio: "pipe",
+  });
+}
+
+async function capture(target, duration) {
+  const size = () => JSON.parse(rex("block", "call", ...target, "size"));
+  const { columns, rows } = size();
+  const frames = [];
+  // Keep terminal text in memory, then encode after recording so slow renders
+  // don't stall input sampling. GIF timestamps are in hundredths of a second.
+  const start = performance.now();
+  do {
+    const vt = rex("capture", ...target, "--format=vt");
+    const now = size();
+    if (columns !== now.columns || rows !== now.rows) {
+      throw new Error("Pane resized during capture. Keep the terminal size fixed.");
+    }
+    const at = frames.length ? Math.round((performance.now() - start) / 10) * 10 : 0;
+    if (frames.length && at > duration - 20) break;
+    // Rex terminates the last row with a newline. Keep blank rows and soft wraps.
+    const lines = vt.split(/\r?\n/).slice(0, -1).slice(-rows);
+    while (lines.length < rows) lines.push("");
+    const previous = frames.at(-1);
+    if (!previous || lines.some((line, i) => line !== previous.lines[i])) {
+      frames.push({ lines, at });
+    }
+    if (!duration) break;
+    await sleep(Math.min(100, Math.max(0, start + duration - performance.now())));
+  } while (performance.now() < start + duration);
+  return { columns, rows, frames, duration };
+}
+
+async function main() {
+  const {
+    values: { session, block, output, seconds, help },
+  } = parseArgs({
+    options: {
+      session: { type: "string", short: "s" },
+      block: { type: "string", short: "b" },
+      output: { type: "string", short: "o" },
+      seconds: { type: "string" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  if (help) return console.log(usage);
+  if (!session || !block || !output?.match(/\.(png|gif)$/i)) throw new Error(usage);
+  const gif = /\.gif$/i.test(output);
+  const length = Number(seconds ?? "5");
+  if (!gif && seconds !== undefined) throw new Error("--seconds requires a GIF output.");
+  if (gif && !(length >= 0.1 && length <= 60)) throw new Error(usage);
+  if (existsSync(output)) throw new Error(`Output already exists: ${output}`);
+
+  const { encode } = await import("./render.mjs");
+  const result = await capture(
+    ["-s", session, "-b", block],
+    gif ? Math.round(length * 100) * 10 : 0,
+  );
+  writeFileSync(output, encode(result), { flag: "wx", mode: 0o600 });
+  console.log(`${output} (${result.columns}×${result.rows}, ${result.frames.length} frame(s))`);
+}
+
+main().catch(error => {
+  if (error.code === "ERR_MODULE_NOT_FOUND") {
+    console.error(`Install rex-shot dependencies with npm ci --prefix "${import.meta.dirname}"`);
+  } else {
+    console.error("rex-shot:", error.stderr?.trim() || error.message);
+  }
+  process.exitCode = 1;
+});
