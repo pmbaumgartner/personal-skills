@@ -1,0 +1,13 @@
+interface:
+  display_name: "Pi UI Design"
+  short_description: "Design and review terminal UI for Pi extensions"
+  default_prompt: "Use $pi-ui-design to refine this Pi extension’s layout and keyboard interaction."
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+policy:
+  products:
+    - "chatgpt"
+    - "codex"
+    - "api"
+    - "atlas"
+  allow_implicit_invocation: true
