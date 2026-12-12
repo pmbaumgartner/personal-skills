@@ -1,0 +1,14 @@
+interface:
+  display_name: MDL Focus
+  short_description: Find the core rule and the exceptions worth keeping
+  default_prompt: Use $mdl-focus to sharpen this idea, code, or mental model. Show
+    what the simpler version explains, what it misses, and how to check it.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

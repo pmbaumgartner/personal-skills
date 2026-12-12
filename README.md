@@ -16,6 +16,8 @@ This repository continues the history of `kata-workflow`.
   easier to build or much better to use.
 - `grug-consult`: Grug-style advice on unnecessary complexity and the simplest adequate solution.
 - `kata-workflow`: issue management with Kata, as epics of agent work between decision and review gates.
+- `mdl-focus` uses minimum description length to find the simplest rule that explains an
+  idea or a piece of code while accounting for its exceptions.
 - `mine-lint-candidates`: find review findings that recur across agent sessions and turn the
   mechanical ones into lint rules.
 - `mutmut-audit`: find Python test gaps with bounded mutation runs and survivor triage.
