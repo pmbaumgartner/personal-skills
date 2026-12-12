@@ -23,6 +23,7 @@ This repository continues the history of `kata-workflow`.
   iteration speed and debuggability.
 - `rex-delegate`: hand a self-contained task to another agent in a background Rex tab, then
   collect its result.
+- `rex-tui-test` exercises keyboard input, focus and live resizing in a disposable Rex session.
 - `term-alignment`: find unclear or competing project terms and apply the names you choose.
 - `test-audit-lite`: quickly find tests that cost more than they protect.
 - `test-rederivation`: re-derive what the tests should be without seeing them, then compare.

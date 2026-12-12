@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rex TUI Test"
+  short_description: "Test live terminal UI input and resizing with Rex"
+  default_prompt: "Use $rex-tui-test to exercise this terminal UI in an isolated Rex session and report reproducible findings."
