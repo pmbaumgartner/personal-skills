@@ -1,0 +1,24 @@
+id: py-prefer-dataclass
+language: python
+severity: warning
+ignores: ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/benchmarks/**", "**/bench/**", "**/docs/**", "**/examples/**", "**/vendor/**"]
+message: "`$NAME` declares a NamedTuple."
+note: |
+  Use `@dataclass(frozen=True, slots=True)` for structured data.
+  Typical failure: adding a field breaks callers that unpack the record by position.
+  Fine when tuple compatibility is required by an external API. Only unaliased `NamedTuple` and `typing.NamedTuple` declarations are recognized; imports are not resolved.
+rule:
+  any:
+    - kind: class_definition
+      all:
+        - has: { field: name, pattern: $NAME }
+        - has:
+            field: superclasses
+            has: { regex: '^(typing\.)?NamedTuple$' }
+    - kind: assignment
+      all:
+        - has: { field: left, kind: identifier, pattern: $NAME }
+        - has:
+            field: right
+            kind: call
+            has: { field: function, regex: '^(typing\.)?NamedTuple$' }

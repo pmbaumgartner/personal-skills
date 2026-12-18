@@ -1,0 +1,37 @@
+id: py-script-cyclopts-help
+language: python
+severity: warning
+ignores: ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/benchmarks/**", "**/bench/**", "**/docs/**", "**/examples/**", "**/vendor/**"]
+message: "Cyclopts module keeps script documentation in a module docstring."
+note: |
+  Move script documentation into `App(help=...)` so it appears in CLI help.
+  Typical failure: usage guidance in the file header never reaches a user running `--help`.
+  Fine when the docstring documents an importable library rather than a command. Only modules constructing unaliased `App` or `cyclopts.App` with a matching import are checked; aliases are not resolved.
+rule:
+  kind: expression_statement
+  has:
+    kind: string
+    has: { kind: string_start, regex: '^[rRuU]?["'']' }
+  not:
+    follows:
+      stopBy: end
+      not: { kind: comment }
+  inside:
+    kind: module
+    all:
+      - any:
+          - all:
+              - has:
+                  kind: import_from_statement
+                  regex: '^from cyclopts import .*\bApp\b'
+                  not: { regex: '\bApp\s+as\b' }
+              - has:
+                  stopBy: end
+                  kind: call
+                  has: { field: function, regex: '^App$' }
+          - all:
+              - has: { kind: import_statement, regex: '^import cyclopts\s*$' }
+              - has:
+                  stopBy: end
+                  kind: call
+                  has: { field: function, regex: '^cyclopts\.App$' }
