@@ -5,6 +5,8 @@ This repository continues the history of `kata-workflow`.
 
 ## Skills
 
+- `architecture-ratchet` maps dependencies, turns boundaries into automated checks,
+  and reduces existing exceptions one refactor at a time.
 - `bend-contract-check`: sketch a check of one behavior in existing code against a small Bend
   model; the code and the model run on the same events, and each difference becomes a short replay.
 - `complexity-diff-review`: how a commit, pull request or branch changed per-function complexity.

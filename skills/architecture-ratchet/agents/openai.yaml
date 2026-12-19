@@ -1,0 +1,4 @@
+interface:
+  display_name: "Architecture Ratchet"
+  short_description: "Enforce boundaries and reduce coupling one change at a time"
+  default_prompt: "Use $architecture-ratchet to assess this repository, diagram the current architecture, and recommend the first boundary to enforce."
