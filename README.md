@@ -11,15 +11,15 @@ This repository continues the history of `kata-workflow`.
   model; the code and the model run on the same events, and each difference becomes a short replay.
 - `complexity-diff-review`: how a commit, pull request or branch changed per-function complexity.
 - `context-file-audit`: review `CLAUDE.md`, `AGENTS.md` and similar files and propose a leaner version.
+- `distill`: turn a long session, a large codebase or several long documents into the smallest
+  explanation, plan or handoff a reader can act on. It replaces `grug-consult`, `mdl-focus` and
+  `what-if-it-were-easy`, now in `archive/`.
 - `evidence-based-design-review`: structural simplifications backed by SCC history and graph evidence.
 - `frontend-design-plus`: design or review web UI with a subject-grounded direction, and audit it
   for generated-UI smells.
 - `fresh-eyes`: the one or two things a project isn't thinking about that would make it much
   easier to build or much better to use.
-- `grug-consult`: Grug-style advice on unnecessary complexity and the simplest adequate solution.
 - `kata-workflow`: issue management with Kata, as epics of agent work between decision and review gates.
-- `mdl-focus` uses minimum description length to find the simplest rule that explains an
-  idea or a piece of code while accounting for its exceptions.
 - `mine-lint-candidates`: find review findings that recur across agent sessions and turn the
   mechanical ones into lint rules.
 - `mutmut-audit`: find Python test gaps with bounded mutation runs and survivor triage.
@@ -33,7 +33,6 @@ This repository continues the history of `kata-workflow`.
 - `test-audit-lite`: quickly find tests that cost more than they protect.
 - `test-rederivation`: re-derive what the tests should be without seeing them, then compare.
 - `tncqr2`: thermo-nuclear code-quality review with evidence checks and findings picked by ID.
-- `what-if-it-were-easy`: find the simplest sound path to the intended outcome.
 
 The rest are synced from upstream (see [External skills](#external-skills)).
 
@@ -45,7 +44,7 @@ Clone this repository wherever you keep projects, then:
 mkdir -p ~/.local/bin ~/.agents/skills
 ln -s "$PWD/bin/skills" ~/.local/bin/skills
 skills list
-skills enable grug-consult
+skills enable distill
 ```
 
 Run the setup commands from the repository root. Do not overwrite an existing
@@ -98,9 +97,9 @@ invoked. Enabling a skill does not change its invocation setting.
 
 Invoke an enabled skill explicitly, whatever its invocation setting:
 
-- Claude Code: `/grug-consult`
-- Pi: `/skill:grug-consult`
-- Codex: `$grug-consult`
+- Claude Code: `/distill`
+- Pi: `/skill:distill`
+- Codex: `$distill`
 
 ## Editing and updating
 
