@@ -1,0 +1,61 @@
+id: py-prefer-match
+language: python
+severity: warning
+ignores: ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/benchmarks/**", "**/bench/**", "**/docs/**", "**/examples/**", "**/vendor/**"]
+message: "Three or more equality branches dispatch on `$SUBJECT`."
+note: |
+  Use `match $SUBJECT` with a case for each discrete value.
+  Typical failure: repeated comparisons bury the available states and make a changed subject easy to miss.
+  Fine when condition evaluation order is intentional. Only names or attributes compared with string/numeric literals or simple dotted identifiers are checked; mixed conditions and calls are exempt. Singleton equality (`True`, `False`, `None`) is skipped because match singleton patterns use identity. This rule does not resolve enum members or prove values distinct.
+utils:
+  discrete-equality:
+    pattern: $SUBJECT == $_
+    all:
+      - has:
+          nthChild: 1
+          any: [{ kind: identifier }, { kind: attribute }]
+          not: { has: { kind: call, stopBy: end } }
+      - has:
+          nthChild: 2
+          any:
+            - kind: string
+              not: { has: { kind: interpolation } }
+            - kind: integer
+            - kind: float
+            - kind: attribute
+              regex: '^([A-Za-z_]\w*\.)+[A-Za-z_]\w*$'
+            - kind: unary_operator
+              regex: '^-[0-9]'
+rule:
+  kind: if_statement
+  all:
+    - has:
+        field: condition
+        matches: discrete-equality
+        has: { nthChild: 2, pattern: $FIRST }
+    - has:
+        kind: elif_clause
+        all:
+          - follows:
+              kind: elif_clause
+              stopBy: end
+              has:
+                field: condition
+                matches: discrete-equality
+                has:
+                  nthChild: 2
+                  pattern: $SECOND
+                  not: { pattern: $FIRST }
+          - has:
+              field: condition
+              matches: discrete-equality
+              has:
+                nthChild: 2
+                not:
+                  any:
+                    - pattern: $FIRST
+                    - pattern: $SECOND
+  not:
+    has:
+      kind: elif_clause
+      not: { has: { field: condition, matches: discrete-equality } }

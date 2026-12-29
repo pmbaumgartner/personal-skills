@@ -1,0 +1,44 @@
+id: py-script-cyclopts-help
+valid:
+  - |
+    from cyclopts import App
+    app = App(help="Process entries.")
+  - |
+    """Library documentation."""
+    class Entry: pass
+  - |
+    from cyclopts import App
+    app = App()
+    """Not a module docstring."""
+  - |
+    from cyclopts import App
+    app = App()
+    def run():
+        """Function documentation."""
+        pass
+  - |
+    """Command documentation."""
+    from cyclopts import App as Application
+    app = Application()
+  - |
+    """Library documentation."""
+    from cyclopts import App
+  - |
+    b"Not a docstring."
+    from cyclopts import App
+    app = App()
+  - |
+    f"Not a docstring: {name}"
+    from cyclopts import App
+    app = App()
+invalid:
+  - |
+    """Process entries."""
+    from cyclopts import App
+    app = App()
+  - |
+    #!/usr/bin/env python
+    # Command entry point.
+    """Process entries."""
+    import cyclopts
+    app = cyclopts.App()

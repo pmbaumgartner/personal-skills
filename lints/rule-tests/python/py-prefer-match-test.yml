@@ -1,0 +1,62 @@
+id: py-prefer-match
+valid:
+  - |
+    if status == "ready": pass
+    elif status == "busy": pass
+    else: pass
+  - |
+    if status == "ready": pass
+    elif status == "busy": pass
+    elif other == "done": pass
+  - |
+    if status == "ready": pass
+    elif status == "busy": pass
+    elif status == "done": pass
+    elif other == "failed": pass
+  - |
+    if status == "ready": pass
+    elif status == "ready": pass
+    elif status == "busy": pass
+  - |
+    if count < 1: pass
+    elif count < 2: pass
+    elif count < 3: pass
+  - |
+    if status == "ready": pass
+    elif status == "busy" and enabled: pass
+    elif status == "done": pass
+  - |
+    if get().kind == "ready": pass
+    elif get().kind == "busy": pass
+    elif get().kind == "done": pass
+  - |
+    if status == values.first(): pass
+    elif status == values.second(): pass
+    elif status == values.third(): pass
+  - |
+    if status == f"ready{suffix}": pass
+    elif status == "busy": pass
+    elif status == "done": pass
+  - |
+    if value == True: pass
+    elif value == False: pass
+    elif value == None: pass
+  - |
+    if value == items[0].value: pass
+    elif value == items[1].value: pass
+    elif value == items[2].value: pass
+invalid:
+  - |
+    if status == "ready": pass
+    elif status == "busy": pass
+    elif status == "done": pass
+    else: pass
+  - |
+    if item.kind == Kind.FIRST: pass
+    elif item.kind == Kind.SECOND: pass
+    elif item.kind == Kind.THIRD: pass
+    elif item.kind == Kind.FOURTH: pass
+  - |
+    if value == -1: pass
+    elif value == 0: pass
+    elif value == 0.5: pass

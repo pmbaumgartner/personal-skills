@@ -1,0 +1,23 @@
+id: py-prefer-dataclass
+valid:
+  - |
+    @dataclass(frozen=True, slots=True)
+    class Entry:
+        value: int
+  - |
+    class Entry(RecordBase):
+        value: int
+  - |
+    from typing import NamedTuple as Record
+    class Entry(Record):
+        value: int
+  - Entry = collections.namedtuple("Entry", ["value"])
+invalid:
+  - |
+    class Entry(NamedTuple):
+        value: int
+  - |
+    class Entry(typing.NamedTuple):
+        value: int
+  - Entry = NamedTuple("Entry", [("value", int)])
+  - Entry = typing.NamedTuple("Entry", [("value", int)])
