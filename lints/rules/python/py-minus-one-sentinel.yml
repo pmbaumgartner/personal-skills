@@ -3,6 +3,8 @@ language: python
 severity: warning
 ignores: ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/scripts/**", "**/benchmarks/**", "**/bench/**", "**/docs/**", "**/examples/**", "**/vendor/**"]
 message: "`$NAME` defaults to -1 as a hidden \"none\" value."
+metadata:
+  description: "A parameter uses -1 as a default to mean no value."
 note: |
   Use `int | None = None` so a missing value shows in the type.
   Typical failure: `count=-1` means "all", and a caller mistakes it for a real value or passes it by accident.

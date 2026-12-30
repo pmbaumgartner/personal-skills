@@ -3,6 +3,8 @@ language: python
 severity: info
 files: ["**/test_*.py", "**/*_test.py", "**/tests/**/*.py", "**/test/**/*.py", "**/conftest.py"]
 message: "Asserts that constant `$C` equals a literal."
+metadata:
+  description: "A test checks that a constant equals a literal."
 note: |
   Test behavior that depends on the constant, or delete the assertion.
   It restates the source, so it fails only when someone changes the value on purpose.

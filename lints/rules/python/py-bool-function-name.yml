@@ -3,6 +3,8 @@ language: python
 severity: warning
 ignores: ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/scripts/**", "**/benchmarks/**", "**/bench/**", "**/docs/**", "**/examples/**", "**/vendor/**"]
 message: "`$NAME` returns bool but isn't named like a question."
+metadata:
+  description: "A function returns bool but its name doesn't read like a question."
 note: |
   Prefix it with `is_`, `has_`, `can_` or `should_`, or use a third-person verb (`contains`, `shows_on`).
   Typical failure: `scanned(page) -> bool` reads like an action at the call site; `is_scanned` reads like a condition.

@@ -3,6 +3,8 @@ language: python
 severity: warning
 files: ["**/test_*.py", "**/*_test.py", "**/tests/**/*.py", "**/test/**/*.py", "**/conftest.py"]
 message: "`$NAME` asserts the value its own mock returns."
+metadata:
+  description: "A test asserts the value its own mock returns."
 note: |
   Assert something the unit computes or decides from that value.
   Typical failure: the test passes as long as the unit passes the value through, whatever else it does.

@@ -2,6 +2,8 @@ id: rs-pub-fn-anyhow-result
 language: rust
 severity: info
 message: "Public function `$NAME` returns an anyhow error."
+metadata:
+  description: "A public function returns an anyhow error."
 note: |
   In a library's public API, return a typed error enum.
   Typical failure: public methods return `anyhow::Result` while the typed error enum stays crate-private, so callers can't match on error kinds.

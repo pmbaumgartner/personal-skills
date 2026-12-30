@@ -13,9 +13,34 @@ Each rule is one file in `rules/<language>/` (Python test rules are in `rules/py
 
 ## Running
 
-Requires [ast-grep](https://ast-grep.github.io/) (`brew install ast-grep`).
+Install [ast-grep](https://ast-grep.github.io/) (`brew install ast-grep`). The
+grouped report and hooks need a version of ast-grep that supports
+`scan --include-metadata`. The standalone report needs Python 3.9+.
+The Stop hook uses `uv` to run Python 3.14 or newer.
 
-From any repository:
+For one entry per rule, run this from the repository you want to check.
+
+```sh
+<path-to>/lints/scan.py src/ tests/
+<path-to>/lints/scan.py --filter '^py-test-' tests/
+```
+
+```text
+[warning] py-duration-without-unit
+  Description: A numeric value has no unit in its name.
+  Fix: Add the unit (`timeout_s`, `delay_ms`, `memory_limit_mib`) or use a unit type such as `timedelta`.
+  Locations (3):
+    src/client.py:7:7 (2 matches)
+    src/client.py:15:15
+    src/server.py:21:23
+```
+
+The report sorts rules by severity and ID, then locations by file and line.
+Each `path:start:end` uses one-based line numbers and includes both endpoints.
+Matches on the same range share one entry. The command lists all locations,
+accepts ast-grep filters and severity overrides, and returns ast-grep's exit status.
+
+For source previews, full notes, JSON or automatic fixes, run ast-grep directly.
 
 ```sh
 ast-grep scan -c <path-to>/lints/sgconfig.yml src/ tests/
@@ -39,19 +64,51 @@ Useful options:
 
 Severities are `error` (definite bugs), `warning` (design findings) and `info` (context-dependent). A scan exits non-zero only on errors.
 
-## Claude Code hook
+## Codex and Claude Code hooks
 
-`claude-stop-hook` runs these rules when a Claude Code agent finishes its turn. It scans only lines changed since `HEAD` (plus untracked files), so existing findings in a file don't block unrelated work. When an `error` or `warning` rule matches a changed line, the hook tells the agent to keep going and deal with the finding. Each finding is reported only once per session, so the hook can't get stuck in a loop. It does nothing outside a git repository or when `ast-grep` is missing.
+Use the `Stop` event to check work when the main agent finishes a turn. This gives
+the agent a chance to review findings before it hands back control. The hook
+never runs on individual edits.
 
-Register it in `~/.claude/settings.json` with an absolute path:
+Run the setup command from the root of this checkout with Python 3.9+.
+The agents need `uv`, Git and `ast-grep` on their `PATH`.
 
-```json
-"hooks": {
-  "Stop": [
-    { "hooks": [{ "type": "command", "command": "<path-to>/lints/claude-stop-hook", "timeout": 60 }] }
-  ]
-}
+```sh
+bin/lint-hooks enable                 # both agents, all local projects
+bin/lint-hooks status                 # registration and ast-grep location
+bin/lint-hooks disable --agent claude
+bin/lint-hooks enable --agent codex
+bin/lint-hooks disable                # both agents
 ```
+
+The command manages only this checkout's entry in `hooks.Stop`. It preserves
+other hooks and settings. Repeating a command is safe. It also recognizes
+the old `lints/claude-stop-hook` command, which still runs the shared hook.
+Disable before moving this checkout, then enable from the new location.
+
+- [Codex](https://developers.openai.com/codex/hooks/) reads
+  `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Open `/hooks` in
+  Codex and review and trust the new Stop command. The setup script leaves
+  trust decisions to you. A registered command can still be awaiting review.
+- [Claude Code](https://code.claude.com/docs/en/hooks#stop) reads
+  `$CLAUDE_CONFIG_DIR/settings.json` (default `~/.claude/settings.json`).
+  Check `/hooks` in a fresh session if the change isn't visible.
+
+### What gets checked
+
+- The hook compares the Git worktree to `HEAD`, including staged and unstaged
+  changes, and checks new, untracked files that Git doesn't ignore. This can
+  include work from before the session. Changes already committed are outside
+  the diff. The hook skips files outside the languages in this rule pack.
+- Only warnings and errors that touch changed lines can request another pass.
+  The hook uses the [grouped report](#running) and shows up to 20 locations
+  per rule. A heading like `Locations (20 of 35)` shows when the list is
+  incomplete. The hook never edits files itself and skips follow-up stops
+  when `stop_hook_active` is true.
+- The hook remembers findings per session and worktree and skips scanning
+  unchanged inputs. It stores fingerprints under
+  `${XDG_CACHE_HOME:-~/.cache}/personal-skills/lint-hooks/`.
+  If Git or ast-grep is unavailable, or the scan fails, the turn can still end.
 
 ## Repository-local rules
 
@@ -140,8 +197,9 @@ TypeScript rules use the tsx grammar for both `.ts` and `.tsx` files (see `sgcon
 
 1. Write `rules/<language>/<id>.yml`. Prefix the id with `py-`, `rs-`, `ts-` or `go-`, or `py-test-` in `rules/python-tests/`. Someone reading only the rule file should understand it.
    - `message`: one short sentence that says what was found, using metavariables such as `$NAME`. Leave the reason and the fix to the note.
+   - If `message` uses metavariables, add `metadata.description` with a sentence that describes all matches without naming a specific one. Otherwise the grouped report uses `message` directly.
    - `note`: one idea per line, in this order:
-     1. The fix, as a command (`Use …`, `Delete …`, `Assert …`).
+     1. The fix, as a command (`Use …`, `Delete …`, `Assert …`). The grouped report uses only this line.
      2. The failure it prevents, as `Typical failure: …` with a small concrete example.
      3. When a hit is fine (`Fine when …`) and which cases the rule exempts.
    - Put identifiers and code in backticks.

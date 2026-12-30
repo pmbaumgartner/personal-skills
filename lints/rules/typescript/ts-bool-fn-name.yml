@@ -3,6 +3,8 @@ language: tsx
 severity: warning
 ignores: ["**/test/**", "**/tests/**", "**/e2e/**", "**/*.test.*", "**/*.spec.*", "**/scripts/**", "**/vendor/**", "**/dist/**"]
 message: "Exported function `$NAME` returns boolean but isn't named like a question."
+metadata:
+  description: "An exported function returns boolean but its name doesn't read like a question."
 note: |
   Use `is`, `has`, `can` or `should`, or a verb such as `contains` or `matches`.
   Typical failure: `hasOption(name)` actually answers "is this flag enabled" and returns false for options that take a value.

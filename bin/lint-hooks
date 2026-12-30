@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Manage user-level ast-grep Stop hooks for Codex and Claude Code."""
+
+import argparse
+import json
+import os
+import shlex
+import shutil
+import stat
+import tempfile
+from pathlib import Path
+
+LINTS = Path(__file__).resolve().parents[1] / "lints"
+COMMAND = shlex.quote(str(LINTS / "stop-hook"))
+CONFIGS = {
+    "codex": Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    / "hooks.json",
+    "claude": Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    / "settings.json",
+}
+
+
+def ours(hook):
+    """Also recognize the command from the old manual Claude setup."""
+    if hook.get("type") != "command" or hook.get("args"):
+        return False
+    command = hook.get("command")
+    if not isinstance(command, str):
+        return False
+    try:
+        args = shlex.split(command)
+    except ValueError:
+        return False
+    return args in ([str(LINTS / "stop-hook")], [str(LINTS / "claude-stop-hook")])
+
+
+def stop_groups(config):
+    if not isinstance(config, dict) or not isinstance(config.get("hooks", {}), dict):
+        raise TypeError("expected a JSON object with optional hooks object")
+    groups = config.get("hooks", {}).get("Stop", [])
+    if not isinstance(groups, list):
+        raise TypeError("expected hooks.Stop to be an array")
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            raise TypeError("expected a hooks array in each Stop group")
+        if not all(isinstance(hook, dict) for hook in group["hooks"]):
+            raise TypeError("expected objects in the Stop hooks array")
+    return groups
+
+
+def configure(config, action):
+    groups = stop_groups(config)
+    installed = any(ours(h) for group in groups for h in group["hooks"])
+    if action == "enable" and not installed:
+        hook = {"type": "command", "command": COMMAND, "timeout": 30}
+        config.setdefault("hooks", {}).setdefault("Stop", []).append({"hooks": [hook]})
+        return "enabled"
+    if action == "disable" and installed:
+        kept = []
+        for group in groups:
+            remaining = [h for h in group["hooks"] if not ours(h)]
+            if remaining or not group["hooks"]:
+                kept.append({**group, "hooks": remaining})
+        if kept:
+            config["hooks"]["Stop"] = kept
+        else:
+            del config["hooks"]["Stop"]
+        return "disabled"
+    return "registered" if installed else "not registered"
+
+
+def write_config(path, config):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        temporary = Path(directory) / path.name
+        temporary.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
+        temporary.chmod(mode)
+        temporary.replace(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("status", "enable", "disable"))
+    parser.add_argument("--agent", choices=(*CONFIGS, "both"), default="both")
+    args = parser.parse_args()
+    # Validate both files before changing either one.
+    plans = []
+    for agent, path in CONFIGS.items():
+        if args.agent not in (agent, "both"):
+            continue
+        try:
+            if path.is_symlink():
+                path = path.resolve(strict=True)
+            config = json.loads(path.read_text()) if path.exists() else {}
+            result = configure(config, args.action)
+            plans.append((agent, path, config, result))
+        except (OSError, TypeError, ValueError) as error:
+            parser.error(f"{path}: {error}")
+
+    for agent, path, config, result in plans:
+        if result in ("enabled", "disabled"):
+            try:
+                write_config(path, config)
+            except OSError as error:
+                parser.error(f"{path}: {error}")
+        print(f"{agent}: {result} ({path})")
+        if result in ("enabled", "registered"):
+            if agent == "codex":
+                print("  Check /hooks in Codex to review and trust the command.")
+            elif config.get("disableAllHooks"):
+                print("  Claude Code has disableAllHooks set.")
+    if args.action != "disable":
+        print(
+            "ast-grep:",
+            shutil.which("ast-grep") or "missing from PATH, scans will be skipped",
+        )
+
+
+if __name__ == "__main__":
+    main()

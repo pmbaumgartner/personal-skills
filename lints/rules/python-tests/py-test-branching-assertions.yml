@@ -3,6 +3,8 @@ language: python
 severity: info
 files: ["**/test_*.py", "**/*_test.py", "**/tests/**/*.py", "**/test/**/*.py"]
 message: "`$N` picks its assertions with `if` on parameter `$P`."
+metadata:
+  description: "A test uses `if` on a parameter to choose its assertions."
 note: |
   Split it into one test per branch, each named for its scenario, or parametrize the expected value instead of the check.
   Typical failure: `if dry_run: assert unchanged else: assert updated` hides which case broke, and a missing case leaves a branch untested.

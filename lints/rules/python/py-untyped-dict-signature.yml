@@ -3,6 +3,8 @@ language: python
 severity: warning
 ignores: ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/scripts/**", "**/benchmarks/**", "**/bench/**", "**/docs/**", "**/examples/**", "**/vendor/**"]
 message: "Public function `$NAME` passes data as an untyped dict."
+metadata:
+  description: "A public function passes data as an untyped dict."
 note: |
   Parse the dict into a dataclass or TypedDict at the boundary and pass that on, so defaults and validation live in one place.
   Typical failure: config passed around as `dict[str, Any]`, with the same defaults copied into every `.get(key, default)` call site.

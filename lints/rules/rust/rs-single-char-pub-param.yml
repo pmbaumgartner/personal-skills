@@ -3,6 +3,8 @@ language: rust
 severity: warning
 ignores: ["**/tests/**", "**/benches/**", "**/examples/**", "**/vendor/**", "**/build.rs"]
 message: "Public function `$NAME` has a single-letter parameter `$P`."
+metadata:
+  description: "A public function has a single-letter parameter."
 note: |
   Name the parameter for what the value is. In a public function, parameter names are documentation.
   Typical failure: related functions take `p`, meaning one kind of offset in some and another kind in others.

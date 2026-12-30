@@ -3,6 +3,8 @@ language: python
 severity: warning
 ignores: ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/scripts/**", "**/benchmarks/**", "**/bench/**", "**/docs/**", "**/examples/**", "**/vendor/**"]
 message: "`$T` stores records as positional tuples."
+metadata:
+  description: "A collection stores records as positional tuples."
 note: |
   Define a frozen dataclass or NamedTuple for the element and use it in the collection (`list[Item]`).
   Typical failure: `items: list[tuple[str, int, float]]` is read by position in several loops, each loop names the fields differently, and adding a field silently breaks every unpack.

@@ -3,6 +3,8 @@ language: rust
 severity: warning
 ignores: ["**/tests/**", "**/benches/**", "**/examples/**", "**/vendor/**", "**/build.rs"]
 message: "Reads field `$K` from untyped JSON."
+metadata:
+  description: "Code reads a field from untyped JSON."
 note: |
   Deserialize into a struct or tagged enum at the boundary (`#[derive(Deserialize)]`, `serde_json::from_value`) and pass the typed value on.
   Typical failure: events built with `json!({"type": "started"})` and matched with `event["type"] == "started"`, so a typo on either side compiles and never matches.

@@ -4,6 +4,8 @@ severity: warning
 files: ["**/*.py"]
 ignores: ["**/migrations/**"]
 message: "SQL f-string interpolates value `$V` into the query."
+metadata:
+  description: "An f-string inserts a value directly into a SQL query."
 note: |
   Pass the value as a query parameter (`@name`, `%(name)s`). Keep interpolation for table and column names.
   Typical failure: `WHERE placed_at < DATE '{cutoff}'` or `LIMIT {limit}` breaks on a quote or the wrong type, allows injection when the value comes from input, and makes each run a new query text the engine can't cache.

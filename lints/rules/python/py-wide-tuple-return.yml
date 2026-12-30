@@ -3,6 +3,8 @@ language: python
 severity: warning
 ignores: ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/scripts/**", "**/benchmarks/**", "**/bench/**", "**/docs/**", "**/examples/**", "**/vendor/**"]
 message: "Public function `$NAME` returns a bare tuple of 3 or more values."
+metadata:
+  description: "A public function returns a bare tuple of three or more values."
 note: |
   Return a dataclass or NamedTuple so callers use names, not positions.
   Typical failure: every caller unpacks `(index, embeddings, chunks)` by position, and a reorder breaks them silently.

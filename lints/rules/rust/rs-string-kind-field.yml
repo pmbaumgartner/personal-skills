@@ -3,6 +3,8 @@ language: rust
 severity: warning
 ignores: ["**/tests/**", "**/benches/**", "**/examples/**", "**/vendor/**", "**/build.rs"]
 message: "Field `$NAME` stores a kind as a string."
+metadata:
+  description: "A field stores a kind as a string."
 note: |
   Use an enum (with `#[serde(rename_all = "snake_case")]` for the wire format), and move fields that only some kinds have into the variants.
   Typical failure: `kind: String` plus several Options whose meaning depends on it, decoded again with string matches and `unwrap_or("")` in every consumer.

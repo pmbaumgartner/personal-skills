@@ -3,6 +3,8 @@ language: tsx
 severity: warning
 ignores: ["**/test/**", "**/tests/**", "**/e2e/**", "**/*.test.*", "**/*.spec.*", "**/scripts/**", "**/vendor/**", "**/dist/**"]
 message: "`$NAME` is a number with no unit in its name."
+metadata:
+  description: "A numeric value has no unit in its name."
 note: |
   Add the unit (`timeoutMs`, `delaySeconds`).
   Typical failure: one layer passes seconds, another expects milliseconds, and nothing in the names shows it.

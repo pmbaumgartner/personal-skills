@@ -3,6 +3,8 @@ language: python
 severity: warning
 files: ["**/test_*.py", "**/*_test.py", "**/tests/**/*.py", "**/test/**/*.py", "**/conftest.py"]
 message: "`$NAME` only checks that a result exists or has a type."
+metadata:
+  description: "A test only checks that a result exists or has a type."
 note: |
   Assert the values the behavior promises.
   `is not None`, `isinstance`, `hasattr`, `callable` and `len(x) > 0` pass for almost any wrong result.

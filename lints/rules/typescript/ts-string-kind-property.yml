@@ -3,6 +3,8 @@ language: tsx
 severity: warning
 ignores: ["**/test/**", "**/tests/**", "**/e2e/**", "**/*.test.*", "**/*.spec.*", "**/scripts/**", "**/vendor/**", "**/dist/**", "**/examples/**", "**/*.generated.*"]
 message: "`$NAME` stores a kind as `string`."
+metadata:
+  description: "A property stores a kind as `string`."
 note: |
   Use a union of string literals, and a discriminated union when other properties depend on the kind.
   Typical failure: typed error codes widened to `string` at a worker or HTTP boundary, or results told apart with `"items" in result` instead of a `kind`.

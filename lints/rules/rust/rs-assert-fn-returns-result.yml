@@ -3,6 +3,8 @@ language: rust
 severity: warning
 ignores: ["**/tests/**", "**/benches/**", "**/examples/**", "**/vendor/**", "**/build.rs"]
 message: "`$NAME` is named `assert_` but returns a Result."
+metadata:
+  description: "A function whose name starts with `assert_` returns a `Result`."
 note: |
   Rename it `check_*` or `validate_*`, or make it panic.
   Typical failure: callers read `assert_valid(x)` as a panic and drop the returned Result.

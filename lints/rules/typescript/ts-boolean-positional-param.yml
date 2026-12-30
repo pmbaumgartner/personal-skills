@@ -3,6 +3,8 @@ language: tsx
 severity: warning
 ignores: ["**/test/**", "**/tests/**", "**/e2e/**", "**/*.test.*", "**/*.spec.*", "**/scripts/**", "**/vendor/**", "**/dist/**"]
 message: "Exported function takes positional boolean `$P`."
+metadata:
+  description: "An exported function takes a positional boolean."
 note: |
   Use an options object (`{ force: true }`), a string union, or two named functions.
   Typical failure: `save(doc, true)`, where the call site doesn't say what `true` means.

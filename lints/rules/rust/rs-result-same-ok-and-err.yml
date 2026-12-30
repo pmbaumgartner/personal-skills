@@ -3,6 +3,8 @@ language: rust
 severity: warning
 ignores: ["**/tests/**", "**/benches/**", "**/examples/**", "**/vendor/**", "**/build.rs"]
 message: "`Result<$T, $T>` uses the same type for `Ok` and `Err`."
+metadata:
+  description: "A `Result` uses the same type for `Ok` and `Err`."
 note: |
   If both outcomes are valid, name them with an enum, such as `Mapped::{Kept(n), Replaced(n)}`.
   Typical failure: `map_offset -> Result<usize, usize>`, where `Err` means "removed; here is the replacement", not failure.

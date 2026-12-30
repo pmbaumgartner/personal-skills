@@ -3,6 +3,8 @@ language: python
 severity: info
 files: ["**/test_*.py", "**/*_test.py", "**/tests/**/*.py", "**/test/**/*.py", "**/conftest.py"]
 message: "Test reaches into private `$NAME`."
+metadata:
+  description: "A test accesses a private name."
 note: |
   Test through the public behavior that uses it, or make it public if callers need it. Delete production seams that exist only for tests.
   Tests on private names fail on refactors that keep the behavior.

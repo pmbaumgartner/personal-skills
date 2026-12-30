@@ -3,6 +3,8 @@ language: python
 severity: warning
 files: ["**/test_*.py", "**/*_test.py", "**/tests/**/*.py", "**/test/**/*.py", "**/conftest.py"]
 message: "`$NAME` has no assertion."
+metadata:
+  description: "A test has no assertion."
 note: |
   Assert the behavior the test is named for, or delete it.
   Without an assertion, the test fails only if the code raises.
