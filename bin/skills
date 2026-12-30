@@ -3,7 +3,7 @@
 # requires-python = ">=3.9"
 # dependencies = []
 # ///
-"""Manage local skill activation and invocation policy without copying or deleting skill sources."""
+"""Manage local skill activation, pinning and invocation policy without copying or deleting skill sources."""
 
 import argparse
 import os
@@ -15,6 +15,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SOURCES = REPO / "skills"
 ACTIVE = Path.home() / ".agents" / "skills"
+AGENTS = Path.home() / ".agents" / "AGENTS.md"
+NAME = r"[a-z0-9][a-z0-9-]*"
 
 
 def exists(path):
@@ -22,7 +24,7 @@ def exists(path):
 
 
 def source(name):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+    if not re.fullmatch(NAME, name):
         raise ValueError(f"Invalid skill name: {name}")
     path = SOURCES / name
     if not (path / "SKILL.md").is_file():
@@ -56,14 +58,18 @@ def disable(name):
     path = ACTIVE / name
     if not exists(path):
         print(f"{name}: already disabled")
-        return
-    if not owned_link(path, target):
+    elif not owned_link(path, target):
         raise ValueError(f"Refusing to remove unmanaged path: {path}")
-    path.unlink()
-    print(f"{name}: disabled")
+    else:
+        path.unlink()
+        print(f"{name}: disabled")
+    # A pin left behind would tell agents to load a skill they cannot find.
+    if name in pinned():
+        unpin(name)
 
 
 def list_skills():
+    pins = pinned()
     for target in sorted(SOURCES.iterdir()):
         if not target.is_dir():
             continue
@@ -76,7 +82,12 @@ def list_skills():
             state = "unmanaged conflict"
         else:
             state = "disabled"
+        if target.name in pins:
+            state += ", pinned" if state == "enabled" else ", pinned but not loadable"
         print(f"{target.name:42} {state}")
+    for name in pins:
+        if not (SOURCES / name).is_dir():
+            print(f"{name:42} pinned but not a skill in this checkout")
     if ACTIVE.is_dir():
         for path in sorted(ACTIVE.iterdir()):
             if path.is_symlink() and not path.exists():
@@ -115,8 +126,25 @@ def frontmatter_end(lines):
     return lines.index("---", 1)
 
 
+def invocation_modes(target):
+    """Return the (Claude Code and Pi, Codex) invocation modes of a skill source."""
+    skill_lines = (target / "SKILL.md").read_text().splitlines()
+    end = frontmatter_end(skill_lines)
+    codex = target / "agents" / "openai.yaml"
+    codex_lines = codex.read_text().splitlines() if codex.is_file() else []
+    # Both agents allow implicit invocation when their setting is absent.
+    claude = "manual" if read_flag(skill_lines[:end], CLAUDE_KEY) else "auto"
+    implicit = read_flag(codex_lines, CODEX_KEY)
+    return claude, "manual" if implicit is False else "auto"
+
+
 def invocation(name, mode=None):
     target = source(name)
+    if mode == "manual" and name in pinned():
+        raise ValueError(
+            f"{name} is pinned, and agents load a pinned skill on their own; "
+            f"run `skills unpin {name}` first"
+        )
     skill = target / "SKILL.md"
     codex = target / "agents" / "openai.yaml"
     skill_text = skill.read_text()
@@ -139,14 +167,95 @@ def invocation(name, mode=None):
         codex.write_text("\n".join(codex_lines) + newline(codex_text))
         print(f"{name}: {mode}")
         return
-    # Both agents allow implicit invocation when their setting is absent.
-    claude = "manual" if read_flag(skill_lines[:end], CLAUDE_KEY) else "auto"
-    implicit = read_flag(codex_lines, CODEX_KEY)
-    codex_mode = "manual" if implicit is False else "auto"
+    claude, codex_mode = invocation_modes(target)
     if claude == codex_mode:
         print(f"{name}: {claude}")
     else:
         print(f"{name}: mismatched (Claude Code/Pi {claude}, Codex {codex_mode})")
+
+
+PIN_START = "<!-- skills:pinned:start"
+PIN_END = "<!-- skills:pinned:end -->"
+
+
+def pin_span(lines):
+    """Return the first and last line index of the pinned-skills block, or None."""
+    starts = [i for i, line in enumerate(lines) if line.startswith(PIN_START)]
+    ends = [i for i, line in enumerate(lines) if line.strip() == PIN_END]
+    if not starts and not ends:
+        return None
+    if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
+        raise ValueError(
+            f"The pinned-skills markers in {AGENTS} are damaged; fix them by hand."
+        )
+    return starts[0], ends[0]
+
+
+def pinned():
+    """Return the pinned skill names. The block in AGENTS is the only record."""
+    if not AGENTS.is_file():
+        return []
+    lines = AGENTS.read_text().splitlines()
+    span = pin_span(lines)
+    if not span:
+        return []
+    return re.findall(rf"`({NAME})`", "\n".join(lines[span[0] + 1 : span[1]]))
+
+
+def write_pins(names):
+    """Rewrite the pinned-skills block and leave every other line as it is."""
+    lines = AGENTS.read_text().splitlines() if AGENTS.is_file() else []
+    span = pin_span(lines)
+    before, after = (lines[: span[0]], lines[span[1] + 1 :]) if span else (lines, [])
+    block = []
+    if names:
+        listed = ", ".join(f"`{name}`" for name in names)
+        block = [
+            f'{PIN_START} (written by "skills pin"; edits inside are replaced) -->',
+            "## Pinned skills",
+            "",
+            "Before your first reply in each conversation, load these skills and "
+            f"follow them throughout: {listed}.",
+            PIN_END,
+        ]
+    if not block or not span:
+        # The block is being added or removed, so reset the blank lines around it.
+        while before and not before[-1].strip():
+            before.pop()
+        while not block and after and not after[0].strip():
+            after.pop(0)
+        if before and (block or after):
+            before.append("")
+    lines = before + block + after
+    AGENTS.parent.mkdir(parents=True, exist_ok=True)
+    AGENTS.write_text("\n".join(lines) + "\n" if lines else "")
+
+
+def pin(name):
+    target = source(name)
+    if "manual" in invocation_modes(target):
+        raise ValueError(
+            f"{name} has manual invocation, so agents cannot load it on their own; "
+            f"run `skills invocation {name} auto` first"
+        )
+    names = pinned()
+    enable(name)
+    if name in names:
+        print(f"{name}: already pinned")
+        return
+    write_pins([*names, name])
+    print(f"{name}: pinned in {AGENTS}")
+
+
+def unpin(name):
+    if not re.fullmatch(NAME, name):
+        raise ValueError(f"Invalid skill name: {name}")
+    names = pinned()
+    if name not in names:
+        print(f"{name}: already unpinned")
+        return
+    write_pins([other for other in names if other != name])
+    print(f"{name}: unpinned")
 
 
 def git(*args):
@@ -177,6 +286,12 @@ def main():
     commands.add_parser("list", help="Show available skills and local activation")
     for command in ("enable", "disable"):
         commands.add_parser(command).add_argument("name")
+    commands.add_parser(
+        "pin", help="Enable a skill and tell agents to load it in every conversation"
+    ).add_argument("name")
+    commands.add_parser(
+        "unpin", help="Stop telling agents to load a skill in every conversation"
+    ).add_argument("name")
     policy = commands.add_parser(
         "invocation", help="Show or set whether agents may invoke a skill automatically"
     )
@@ -191,6 +306,10 @@ def main():
             enable(args.name)
         elif args.command == "disable":
             disable(args.name)
+        elif args.command == "pin":
+            pin(args.name)
+        elif args.command == "unpin":
+            unpin(args.name)
         elif args.command == "invocation":
             invocation(args.name, args.mode)
         else:
