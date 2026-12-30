@@ -7,7 +7,7 @@ description: "Review public API consistency, naming, signatures, and usability. 
 
 Read the files in the scope requested by the user before applying the instructions below. Report findings; do not modify code unless the user asks for changes.
 
-Source: [api_design.txt](https://github.com/kenn-io/roborev/blob/2835aff3ea5b8f5520cf6a48fbc5d25bc6915827/internal/prompt/analyze/api_design.txt). The upstream prompt below is preserved verbatim.
+Source: [api_design.txt](https://github.com/kenn-io/roborev/blob/31e2fa3cf17a9aa23a41e2a053f922e22680c6a0/internal/prompt/analyze/api_design.txt). The upstream prompt below is preserved verbatim.
 
 ## Instructions
 

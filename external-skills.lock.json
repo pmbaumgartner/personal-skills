@@ -2,25 +2,25 @@
   "files": {
     "skills/i-have-adhd/LICENSE.txt": "8acbb618089b738404f76ac60fca1aaa995d9a87995eddf95f0b777acd7f7d2c",
     "skills/i-have-adhd/SKILL.md": "4222cbd9f76e0c330863b6ea8c1170e334b96058dcd2d8401e01ca1f4e1fcee2",
-    "skills/i-have-adhd/SOURCE.md": "cd6ea8e6c1c79d6ad745c2fd4cc4901ed69637bd5af06e52651fd96aa87c522e",
+    "skills/i-have-adhd/SOURCE.md": "f9ccc1f0b0360e0204953b839fbf6a85d1acafcda50c5860801de5ace11add14",
     "skills/i-have-adhd/agents/gemini.toml": "e1a26c1b9f5772f8321f914407a0b1dfee47c20aa32fbb8c76e7b1d72a05f449",
     "skills/i-have-adhd/agents/openai.yaml": "fd5c754bdedd04a4c28fab73de1dec4c61887a65defa4f3d2a9c4a1a39020a93",
     "skills/roborev-analyze-api-design/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-api-design/SKILL.md": "a69161f88a1eebb44ab8dd6263614e75e723145a3d73da9225a0c8fdcaa7c82f",
+    "skills/roborev-analyze-api-design/SKILL.md": "0f3094a3680a7f338a7c2d3a25627e37c6de03bf754dfaa5d0c90f2c8693d277",
     "skills/roborev-analyze-architecture/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-architecture/SKILL.md": "987e2da681bf81695bdc1fcfba8158d74b4bc0802f7a67a6556858ecbcc81264",
+    "skills/roborev-analyze-architecture/SKILL.md": "036ae437894f8d193662c7d4fb491ad2190b628ed54fd3efbe68c7af9250e201",
     "skills/roborev-analyze-complexity/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-complexity/SKILL.md": "95e91ca23e2f92a25a7569a0edaa6efa11460af907ea7430195a40387b6aa543",
+    "skills/roborev-analyze-complexity/SKILL.md": "e434ca432a9b346d4a352fe9e041653839b7bd18f2035a76776bd57cebab2b06",
     "skills/roborev-analyze-dead-code/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-dead-code/SKILL.md": "42ecca8b71af49bdfd950579ac470b567c80d02a98604fcd722ed69586c071f0",
+    "skills/roborev-analyze-dead-code/SKILL.md": "928343a7065cbe2aeb16a39008d738b13a02486f9e90456e5c9ab17238af0f45",
     "skills/roborev-analyze-duplication/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-duplication/SKILL.md": "1dd9fd19b6d2c5e57f4125cb5d031cb522e82c5303e10ea603471dac66b79cfa",
+    "skills/roborev-analyze-duplication/SKILL.md": "d42f83f2e67c96d09af6b6171ec2e24006859c5ce2b696bde6cf0e4ba915415a",
     "skills/roborev-analyze-refactor/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-refactor/SKILL.md": "fdf9513ad136f0491babcfab11756185d155002fc387c28dfe1941af90c7e099",
+    "skills/roborev-analyze-refactor/SKILL.md": "7d3058f298adea15581a6036283261e7f0459e4c6589748afc57fd3a049222ca",
     "skills/roborev-analyze-security/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-security/SKILL.md": "5a4477ec1f3ef15c07a91e80bc0f49ba338ced179ae468c99368c5be80e7e37c",
+    "skills/roborev-analyze-security/SKILL.md": "f4cdfdf1f141e36e160de3713ea5d57e7a22ecb69b1f1f72c3632ebb55821173",
     "skills/roborev-analyze-test-fixtures/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-test-fixtures/SKILL.md": "a9446f25e0c136803296f34cb9c8cacb04528413502ff4c8fd99c090582c275c",
+    "skills/roborev-analyze-test-fixtures/SKILL.md": "e4078fa77197a189837589b93d02444596598d8444f76d20a58c4361ada5db82",
     "skills/show-me/LICENSE.txt": "5f13c18ea00ea5c1384f41745feeca774079164f7f59a92e4ac0899ad217b26f",
     "skills/show-me/SKILL.md": "434a2346cc95e313b0d367d477dda2e23ba642dd2181757415a09500664af100",
     "skills/show-me/SOURCE.md": "f94f2ddf3387eeafb288506ec8481c212874f9d128c6e1e56cfb401c056a260a",
@@ -45,7 +45,7 @@
     "skills/skill-creator-claude/scripts/run_loop.py": "7bd6f674203168520517eec94c55f493c0d154339b061b4d7c0f0dad187d0f21",
     "skills/skill-creator-claude/scripts/utils.py": "3af8ae62c40c73ab712207436a0d9a981e845f25c5a7040229eb189cc8e45bb1",
     "skills/skill-creator-codex/SKILL.md": "77798a293dd35832cf1f9151527c260db1afc1eb3ec5e5044d7eff73beee2710",
-    "skills/skill-creator-codex/SOURCE.md": "72e56da9a286aba9a71155cbcaedd585d8a256f5687e4bbcfb4950cdeafd9981",
+    "skills/skill-creator-codex/SOURCE.md": "44a188f4b22f91f87195f09d2c0870f4a09024352ca3a87692064eb2d03d9159",
     "skills/skill-creator-codex/agents/openai.yaml": "d07d21b93fcf3d4dc8d9a3399c05fc226a49a333a96d3e1c68b451b8dd9eade6",
     "skills/skill-creator-codex/assets/skill-creator-small.svg": "6591bf8ea9bb9435890dbdea299e0d2bd05f3aa893a335d26e4c535e93c8e7fb",
     "skills/skill-creator-codex/assets/skill-creator.png": "a4024b0306ddb05847e1012879d37aaf1e658205199da596f5145ed7a88d9162",
@@ -56,7 +56,7 @@
     "skills/skill-creator-codex/scripts/quick_validate.py": "c00bc75b31db6df63970d320a226bcc5467e71130d9e170826c33337a36e31e7",
     "skills/thermo-nuclear-code-quality-review/LICENSE.txt": "702f5f331b56aff0e33d8c7826df5202559f894145eb70355c6477b55b5bb8a0",
     "skills/thermo-nuclear-code-quality-review/SKILL.md": "7faca08b51b643b2ddd0836f92af15574444024685dcc1e677dbbb39ae8c9e8f",
-    "skills/thermo-nuclear-code-quality-review/SOURCE.md": "2d48ce90ebd62409b37136b10195ca1d9a3a5268e5be35522f6527c8ac2a7fb3",
+    "skills/thermo-nuclear-code-quality-review/SOURCE.md": "6b2a5bd30b322a8681e204cfe33f11240fea5cc84feb79c899ca902aafddabc6",
     "skills/tncqr2/references/thermo-nuclear-code-quality-review.LICENSE.txt": "702f5f331b56aff0e33d8c7826df5202559f894145eb70355c6477b55b5bb8a0",
     "skills/tncqr2/references/thermo-nuclear-code-quality-review.md": "7faca08b51b643b2ddd0836f92af15574444024685dcc1e677dbbb39ae8c9e8f"
   },
@@ -69,12 +69,12 @@
     "codex": {
       "path": "codex-rs/skills/src/assets/samples/skill-creator",
       "repository": "https://github.com/openai/codex.git",
-      "revision": "6925d03c7eeb18d9fbaa6f0821f101043c23f3a1"
+      "revision": "fe973433d0067549b7a9ac483af722466478017d"
     },
     "cursor": {
       "path": "cursor-team-kit/skills/thermo-nuclear-code-quality-review",
       "repository": "https://github.com/cursor/plugins.git",
-      "revision": "cdc384e8db8b16cd19717e2d12ed5597c10eaeeb"
+      "revision": "6e5454d3122958dd6a90e7299668a37cf2440ec3"
     },
     "humanlayer": {
       "path": "plugins/show-me/skills/show-me",
@@ -84,12 +84,12 @@
     "i-have-adhd": {
       "path": "skills/i-have-adhd",
       "repository": "https://github.com/ayghri/i-have-adhd.git",
-      "revision": "e32d02007cdb317887b52327ea66da0cc9c7a319"
+      "revision": "658a9d0ff51e087300d864d8fa3569426337f997"
     },
     "roborev": {
       "path": "internal/prompt/analyze",
       "repository": "https://github.com/kenn-io/roborev.git",
-      "revision": "2835aff3ea5b8f5520cf6a48fbc5d25bc6915827"
+      "revision": "31e2fa3cf17a9aa23a41e2a053f922e22680c6a0"
     }
   }
 }
