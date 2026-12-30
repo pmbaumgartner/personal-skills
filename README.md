@@ -5,6 +5,8 @@ This repository continues the history of `kata-workflow`.
 
 ## Skills
 
+- `agentsview-quickref` is a pocket reference for searching AgentsView sessions and reading
+  the messages around a match.
 - `architecture-ratchet` maps dependencies, turns boundaries into automated checks,
   and reduces existing exceptions one refactor at a time.
 - `bend-contract-check`: sketch a check of one behavior in existing code against a small Bend
@@ -22,7 +24,8 @@ This repository continues the history of `kata-workflow`.
 - `kata-workflow`: issue management with Kata, as epics of agent work between decision and review gates.
 - `mine-lint-candidates`: find review findings that recur across agent sessions and turn the
   mechanical ones into lint rules.
-- `mutmut-audit`: find Python test gaps with bounded mutation runs and survivor triage.
+- `mutmut-audit` uses bounded Python mutation runs to find test gaps, tests that protect
+  defects, and behavior worth simplifying or retiring.
 - `plain-language` helps agents answer the user's question first and keep the details
   the user needs to decide or act.
 - `pragmatic-gamedev-review`: review game and engine code for overengineering, runtime cost,
@@ -30,11 +33,15 @@ This repository continues the history of `kata-workflow`.
 - `rex-delegate`: hand a self-contained task to another agent in a background Rex tab, then
   collect its result.
 - `rex-tui-test` exercises keyboard input, focus and live resizing in a disposable Rex session.
-  Its optional `rex-shot` command saves the visible pane as a PNG or animated GIF.
-- `term-alignment`: find unclear or competing project terms and apply the names you choose.
+  Its Lua helper waits for visible text and captures named frames. The optional
+  `rex-shot` command saves a PNG or animated GIF.
+- `term-alignment` finds unclear or competing names, looks up terms for the patterns and
+  concepts your project uses, and applies the choices you make in a worksheet.
 - `test-audit-lite`: quickly find tests that cost more than they protect.
 - `test-rederivation`: re-derive what the tests should be without seeing them, then compare.
 - `tncqr2`: thermo-nuclear code-quality review with evidence checks and findings picked by ID.
+- `vestigial-code-audit` finds leftover code, redundant work and abstractions worth removing,
+  and checks what behavior each cut would affect.
 
 The rest are synced from upstream (see [External skills](#external-skills)).
 
@@ -60,10 +67,15 @@ if `~/.claude/skills` does not already exist. Other agents need to be configured
 to discover the shared collection; their separate skill directories are not
 changed by this tool.
 
-### Optional Rex screenshots
+### Rex terminal tests and optional screenshots
 
-With Rex, Node.js 22+ and npm on PATH, run these commands from the repository
-root to install the helper and check it independently of any TUI project.
+Follow [rex-tui-test](skills/rex-tui-test/SKILL.md) to run `rex-drive.lua` with
+the local `rex do`. No plugin installation is needed. With Node.js 22+ and
+npm, `npm run test:live --prefix skills/rex-tui-test/scripts` exercises the
+driver in a temporary Rex session.
+
+For screenshots, run these commands from the repository root to install and
+test the optional renderer.
 
 ```sh
 npm ci --prefix skills/rex-tui-test/scripts
@@ -191,7 +203,24 @@ after syncing. Skills installed outside this checkout are untouched.
 ## Lint rules
 
 `lints/` holds shared ast-grep rules for problems that code reviews keep finding. So far they cover API design, untyped data, dense expressions and test value, but those families aren't exhaustive.
-See `lints/README.md` for running them in other repositories; each rule's YAML file documents the rule.
+
+Run `<path-to>/lints/scan.py src/ tests/` from another repository for a
+[report grouped by rule](lints/README.md#running) with a suggested fix and
+all matching line ranges.
+
+To run them when Codex or Claude Code finishes a turn, install `ast-grep` and run
+these commands from this checkout. The default is both agents.
+
+```sh
+bin/lint-hooks enable
+bin/lint-hooks status
+bin/lint-hooks disable
+```
+
+Use `--agent codex` or `--agent claude` to change just one. **Review the new
+Stop hook in Codex with `/hooks`** before first use. See the
+[lint guide](lints/README.md#codex-and-claude-code-hooks) for scope, setup
+and manual scans.
 
 ## Verification
 
