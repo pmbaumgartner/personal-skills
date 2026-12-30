@@ -1,20 +1,26 @@
 ---
 name: mutmut-audit
-description: "Use mutmut to find Python test gaps through bounded mutation runs, survivor triage, and independent reproduction. Use when asked for a Python mutation-testing audit or to assess whether mutmut is worth adopting; not for deciding which tests are low-value or should be deleted."
+description: "Run a bounded Python mutation audit with mutmut. Find test gaps, tests that protect defects, and behavior worth simplifying or retiring. Use for Python mutation testing or to assess whether mutmut is worth adopting."
 disable-model-invocation: true
 ---
 
 # Mutmut Audit
 
-Find plausible supported-behavior regressions that existing tests fail to detect, and assess the cost of finding them. A survivor is a lead, not a defect verdict. Mutation testing measures assertion sensitivity; it does not establish whether a test's requirement is justified, identify brittle tests, or authorize deleting tests.
+Find regressions existing tests miss and assess the cost of finding them. Even when every mutant is killed, ask whether the behavior is correct and worth keeping. A test can kill a mutant by rejecting a correct fix.
 
-Default output is an evidence-backed assessment and focused test recommendations. Do not add permanent dependencies/configuration, change production code, edit tests, or introduce CI gates unless the user requests those changes.
+Recommend focused test improvements and flag meaningful simplifications for the user's decision. Leave production code, tests, dependencies, configuration and CI unchanged unless the user requests changes. Run experiments only in scratch copies.
 
 ## Bound the experiment and confirm the code is supported
 
 - Agree or infer a proportionate source/test scope and wall-time budget from the request. Start with a small meaningful module or subsystem and its relevant existing tests; expand only if it helps the question. Prefer the coverage-and-sampling first pass ("Get the cheap signal first") to mutating everything. State exclusions and any sampling policy.
 - Allocate that budget before running: a useful starting point is 20% setup/baseline, 40% mutation execution, and 40% triage/independent verification. Adjust to measured costs, but reserve verification time before expanding or resuming a campaign. Distinguish the overall audit budget, the cumulative campaign budget (including diagnostics and resumes), and each command's timeout. A command timeout is not permission to restart its budget.
-- Before committing triage effort to a module, check that it is supported product code. Run `uvx vulture <package-source-dir>` over source only, not tests: code reachable only from tests is reported as unused, which is the signal wanted. Confirm each candidate against package exports (`__all__`, `__init__` re-exports), entry points, documentation and a grep for product callers. Vulture output is a lead: public API attributes and methods (fitted `foo_` attributes, sklearn-style hooks, framework callbacks) are routine false positives, and dynamic dispatch hides real uses. Exclude code with no product consumer from the campaign, or keep it but label its survivors "supported status unresolved" and ask the user before recommending tests for it.
+- Run `uvx vulture <package-source-dir>` on source alone so test calls don't hide potentially unused code. Check leads against exports, entry points, docs and non-test callers. Public attributes, framework callbacks and dynamic dispatch can hide real uses. Exclude code with no apparent product consumer from the campaign or label its support unresolved. Retain it as a possible simplification.
+- **Before inspecting tests, test diffs, history, coverage or mutation results**, trace one operation from input to the first use of its result. Prefer a previously audited module in scope. Look for work nobody uses, options that lead to the same outcome, or a workaround whose trigger may be gone.
+  - In a brief note outside the checkout, record up to three concrete inputs and expected outcomes, even if there is nothing to simplify. Cite the current rule or independent calculation that settles each case. Favor boundaries, units, defaults and error handling. Leave unclear cases open.
+  - Compare a few plausible cuts. For each, name the recurring work or maintenance cost, who would notice the change and the strongest reason to keep it.
+  - Choose one cut where a check within budget could change the decision. Skip the cut if none fits. Record what would change, what must still work and a concrete bug that would break it. Cite intent from requirements, docs or the interface. The implementation and tests alone cannot establish intent. Record callers and stored or exchanged data separately as evidence of impact.
+  - Freeze the note before reading or running tests. Record later corrections separately. If already exposed, use a fresh reviewer when available. Give them only the scope, the user's stated requirements and a test-free copy. Otherwise disclose the exposure and avoid claiming a blind assessment.
+- After the freeze, check the strongest reason to keep the behavior against current entry points and relevant history. Look for a change that removed the original need. Check whether external integrations, saved data or recovery paths still depend on it.
 - For a branch or diff audit, find the real parent: check which local branches already contain the branch's commits, not only the default branch. Map changed lines to function names and pass them to `mutmut run` as patterns. Also list assertions and tests the diff deletes, and state the contract each guarded; a manual mutant (below) shows whether anything still guards it. Assertions dropped because their patch target moved are a common silent loss.
 - Record the source revision and working-tree state. Preserve relevant uncommitted source when making the copy; disclose that provenance rather than describing it as a clean commit snapshot.
 
@@ -39,6 +45,8 @@ Put explicit mutmut configuration in the copy (`source_paths`, `only_mutate`, te
 Keep the project's normal pytest settings unless there is a demonstrated isolation problem.
 
 Run the selected tests unmutated before the campaign. Save the command, pass/skip/deselect counts and wall time. An unsuccessful baseline is a blocker, not mutation evidence; diagnose it before proceeding.
+
+After a passing baseline, check the frozen examples against the original through the public interface. Run these probes separately from the campaign tests. Investigate mismatches even if no mutant covers the case.
 
 Note host load (e.g. load average against CPU count) with the baseline. On a shared or busy machine, measure the baseline twice: wall time that drifts between runs predicts mutant timeouts, and tests built on sleeps, deadlines or concurrency can fail under load for reasons unrelated to the mutant. Treat kills and timeouts that come only from such tests as weak evidence, and lower worker count if the baseline slows markedly.
 
@@ -101,11 +109,15 @@ Buckets (message text, dropped or `None` argument, serialization, logic/value) a
 
 Review a disclosed sample drawn from every bucket, weighted toward logic/value survivors, or all survivors when few. Around twenty can be useful for an initial tool assessment; it is not a mandatory quota or a statistical prevalence estimate. Read exact mutant diffs, production callers and relevant assertions.
 
-Classify each reviewed survivor:
+For the chosen cut and the strongest contract mismatch, look for a relevant mutant in `mutmut results --all true`, including kills. Inspect the diff and replay it to identify which assertions fail.
+
+Save new leads from triage, such as a path used only by tests or a cluster of harmless survivors, for follow-up. Leave the frozen note and experiment scope unchanged.
+
+If the original appears wrong, route that case to the correctness check below. Classify the remaining reviewed survivors:
 
 | Class | Interpretation and next action |
 | --- | --- |
-| Actionable test gap | Mutation changes supported observable behavior and existing assertions miss it. Name the behavior, impact and a discriminating check. |
+| Actionable test gap | The original meets the requirement, the mutant violates it and existing assertions miss the regression. Name the behavior, impact and a discriminating check. |
 | Equivalent or harmless | Defaults, redundant validation (including checks repeated in another layer, such as a native core raising the same error type and message), irrelevant wording, or unreachable changes leave the supported contract intact. Explain the evidence; do not claim universal equivalence from a few passing cases. |
 | Numerical/tolerance tradeoff | Difference is rounding, algebraic cancellation or a small approximation change. Judge against the actual numerical contract, not an urge to kill the mutant. Exact endpoint semantics can still matter when specified. |
 | Tool/execution artifact | Mutation was not exercised as intended, relevant tests were omitted, or import/process state masks it. Diagnose before calling it a gap. |
@@ -128,21 +140,52 @@ Watch for these masking patterns:
 
 For branch audits, note for each survivor whether its line changed in the diff, so branch-introduced gaps are separate from existing ones.
 
-Compare expected behavior to an independent small oracle or invariant, not to the implementation's own derived value.
-
 ## Independently verify material findings
 
-For the strongest or decision-driving candidates, run the same tests or probe against original and mutant in separate fresh processes, with matching inputs/dependencies and verified imports. A useful proposed test passes the original and rejects the injected regression. If the original already violates the supported contract, report that as a separate implementation defect.
+Derive expected results independently from a rule, calculation or invariant. Compare original and mutant in fresh processes with matching inputs, dependencies and verified imports. For a test gap, the proposed assertion passes the original and rejects the regression. If the original fails the independent check, investigate before recommending any assertion that would preserve its result.
 
 Prefer this cost-aware sequence: inspect the exact diff and supported contract; run a small discriminating original/mutant public-API probe; rerun the relevant existing tests with the mutant active before import; then spend full-suite time only on decision-driving candidates. A failing probe demonstrates the changed behavior, not that existing tests miss it. A fresh relevant-test failure may reveal an execution artifact instead of a test gap. Record the verification level separately for every finding.
 
 Activate one mutant in a fresh process as described in [references/mutmut-3x.md](references/mutmut-3x.md), and run the original from the copy with the unmutated source path. Have each probe print the imported package path, so that a probe that silently loads the wrong copy is visible.
 
-**Import-time state can produce false survivors.** Registries, decorators, constants derived from functions, and module-level cached objects may be constructed before a mutant becomes active. Activate the mutant before import in a fresh process and rerun the existing relevant test. If that test fails, the suite already catches the bug under those conditions; do not add a redundant assertion. Changing forkserver warmup alone does not establish a fix. Verify mutation propagation for subprocess tests as well.
+**Import-time state can produce false survivors.** Registries, decorators, constants derived from functions, and module-level cached objects may be constructed before a mutant becomes active. Activate the mutant before import in a fresh process and rerun the existing relevant test. If it catches a confirmed regression, avoid adding a redundant assertion. Changing forkserver warmup alone does not establish a fix. Verify mutation propagation for subprocess tests as well.
 
 Distinguish a gap in the selected tests from a gap in the repository suite. To run the full suite against a mutant, first give `mutants/` everything the other tests read (see the reference), and rerun the full-suite baseline there before trusting any mutant result.
 
 Budget full-suite checks separately within the overall audit reserve. Measure the full-suite baseline before choosing concurrency: native-heavy parallel runs can be slower through contention even when selected tests are cheap. Prefer sequential or low-concurrency verification unless measurements justify more. Choose a few decision-driving mutants, bound their runs and record concurrency and wall time. Before a batch, tell the user the estimate (mutants × baseline time), run it in the background, and write each mutant's verdict as it finishes so an interruption keeps completed results. An interrupted full-suite run has no pass/kill verdict, even if all completed tests passed. Otherwise disclose the test-selection limit. Timeouts, worker crashes and collection/import failures are not proven assertion kills. Keep compile/type-invalid mutations separate where the tool exposes them; do not invent an unviable count when it does not.
+
+### Does a test protect a defect?
+
+Within the verification budget, investigate the most consequential mismatch. Check that the rule and test concern the same input, units, processing stage and user path. Check the assertion's history for decisions that supersede the docs. If intent remains unclear, report a **contract conflict** with both interpretations and what would settle it.
+
+Try a relevant mutant or a minimal manual correction in a scratch copy. Replay the tests, check neighboring inputs and trace each failure. A threshold change might fix shipping for members and break it for guests. Narrow the correction until it preserves valid behavior.
+
+| Evidence for **Test protects a defect** | Original | Candidate correction |
+| --- | --- | --- |
+| Independent probe of the disputed case | Fails | Passes |
+| Existing assertion on that case | Passes | Fails on the disputed result |
+| Corrected assertion in a scratch copy | Fails | Passes |
+
+Recommend changing code and assertion together only when the rule is clear and all three checks hold. Preserve unrelated assertions. A crash, timeout or unrelated failure cannot establish this finding. If the defect is confirmed but no reviewed assertion requires the wrong result, report the defect and any verified coverage gap.
+
+## Simplify or retire?
+
+Try only the chosen cut within the existing verification budget. If the original already fails the promise the cut must preserve, investigate that mismatch first. Report the cut separately from mutmut statuses, counts and survivor classes.
+
+For each test that appears to defend the behavior, ask **how could a user encounter the situation this test creates today?** A fixture can recreate a configuration the product stopped supporting. Check the premise before treating a failure as a reason to keep the feature.
+
+Use the manual mutant procedure. In one scratch copy, make the smallest useful cut. In another, inject the bug in behavior that must remain. Run the same focused tests and an independent probe through the public interface on both copies and the original. Confirm the probe passes on the original and catches the bug. Inspect each failure before drawing conclusions.
+
+When claiming runtime savings, compare the work done on the same inputs through the first use of the result. Check whether the cut merely shifts work to the next step.
+
+| Effect of the cut | A test fails | Tests pass |
+| --- | --- | --- |
+| A current promise breaks | Identify the protection to keep unless the user retires the promise. | Verify the gap against the current promise. |
+| The probe still sees the promised outcome | Check for a missed requirement. If only an incidental detail is pinned, propose simplifying the code and its assertions together. | Propose the cut if it saves meaningful work. State what the probe covered. |
+
+If a test protects several things, identify the individual assertions to keep or replace. Before recommending a change to them, replay the bug against the simplified copy with the proposed assertions. If it slips through, preserve the protection until a replacement catches it. For example, a timeout helper can log a signal without sending it. A child that exits on that signal tests delivery directly.
+
+Even for a documented feature with active users, weigh ongoing maintenance against what those users would lose, their best alternative and the cost of migrating. Rare use can still justify keeping a recovery path. Missing callers or passing tests alone cannot justify removal. When support is unclear, preserve the behavior and ask what should be supported before recommending new tests. Retiring a promise requires a user decision.
 
 ## Report and recommend
 
@@ -154,6 +197,8 @@ Report:
 - "No tests" functions, classified as unreached or reached but not recorded.
 - Coverage-pass findings (code no test reaches) separately from mutation findings, and the sampling, test-selection and timeout settings used for each mutation run.
 - Survivor bucket counts, then the reviewed sample: identity and source location, class, reason, reproduction status and worthwhile next action. Separate source-inspected candidates from experimentally verified findings, and selected-suite from full-suite verification.
+- **Correctness.** Limit conclusions to the cases checked. Disclose unassessed cases and missing independent evidence. For each mismatch, give the rule and source, input, expected and actual results, affected assertion, verification level and impact on callers or stored data. Separate confirmed defects from unresolved conflicts. Keep mutation counts unchanged.
+- **Simplify or retire?** Recommend keeping, simplifying or retiring the behavior, or name the missing evidence. Explain which evidence mattered and any correction to the frozen note. Give the proposed cut, cost, affected users or data, test and probe results, and assertions to keep or replace. Distinguish measured savings from estimates. If skipped, say why briefly.
 - Friction and limitations: imports/layout, native validation or extension builds, metadata/subprocess exclusions, flaky/slow tests, execution artifacts, sampling, unexecuted mutants and tests not run.
 - Recommendation tied to the evidence: skip, one-off audit, occasional targeted manual use, or automation. Cheap runtime alone does not justify a score gate; include triage cost, false-survivor risk and signal quality. Do not generalize a bounded selected-suite score to repository-wide quality.
 
