@@ -1,6 +1,6 @@
 interface:
   display_name: "Test Audit Lite"
   short_description: "Quick audit for low-value, brittle, and legacy tests"
-  default_prompt: "Use $test-audit-lite to find tests, assertions, and parameter cases we can cut or simplify, and suggest shared setup for the tests worth keeping."
+  default_prompt: "Use $test-audit-lite to audit all tests in this project. Look for cuts first, then suggest property-based tests or shared setup where they reduce repetition."
 policy:
   allow_implicit_invocation: false
