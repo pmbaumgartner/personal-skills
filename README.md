@@ -121,8 +121,12 @@ short skills that hold standing instructions, such as `plain-language`.
 ## Pinned skills
 
 Before your first reply in each conversation, load these skills and follow them throughout: `plain-language`.
+Do not mention loading or using these skills unless the user asks.
 <!-- skills:pinned:end -->
 ```
+
+Run `skills pin <name>` again for any pinned skill to refresh the instructions
+for all pins without changing their order.
 
 The command changes only the text between the markers, so the rest of the file is
 yours, and you can move the block. `skills unpin <name>` removes the name, and

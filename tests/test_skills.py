@@ -112,7 +112,9 @@ class ActivationTests(unittest.TestCase):
             text.startswith("## Mine\n\nKeep this line.\n\n<!-- skills:pinned:start")
         )
         self.assertIn(
-            "load these skills and follow them throughout: `example`.\n", text
+            "load these skills and follow them throughout: `example`.\n"
+            "Do not mention loading or using these skills unless the user asks.\n",
+            text,
         )
 
         cli.pin("other")
@@ -126,6 +128,24 @@ class ActivationTests(unittest.TestCase):
 
         cli.unpin("other")
         self.assertEqual(self.agents.read_text(), "## Mine\n\nKeep this line.\n")
+
+    def test_repin_refreshes_an_old_prompt_without_changing_the_pins(self):
+        self.add_skill("example")
+        self.agents.write_text(
+            "Above.\n<!-- skills:pinned:start -->\n## Pinned skills\n\n"
+            "Before your first reply in each conversation, load these skills and "
+            "follow them throughout: `other`, `example`.\n"
+            "<!-- skills:pinned:end -->\nBelow.\n"
+        )
+
+        cli.pin("example")
+
+        self.assertEqual(cli.pinned(), ["other", "example"])
+        self.assertIn(
+            "Do not mention loading or using these skills unless the user asks.\n"
+            "<!-- skills:pinned:end -->\nBelow.\n",
+            self.agents.read_text(),
+        )
 
     def test_pin_edits_a_moved_block_in_place(self):
         self.add_skill("example")

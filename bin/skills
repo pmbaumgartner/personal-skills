@@ -216,8 +216,11 @@ def write_pins(names):
             "",
             "Before your first reply in each conversation, load these skills and "
             f"follow them throughout: {listed}.",
+            "Do not mention loading or using these skills unless the user asks.",
             PIN_END,
         ]
+        if span and lines[span[0] : span[1] + 1] == block:
+            return
     if not block or not span:
         # The block is being added or removed, so reset the blank lines around it.
         while before and not before[-1].strip():
@@ -241,6 +244,7 @@ def pin(name):
     names = pinned()
     enable(name)
     if name in names:
+        write_pins(names)  # Refresh the instructions from an older version.
         print(f"{name}: already pinned")
         return
     write_pins([*names, name])
