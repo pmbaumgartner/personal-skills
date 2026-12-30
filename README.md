@@ -21,6 +21,8 @@ This repository continues the history of `kata-workflow`.
 - `mine-lint-candidates`: find review findings that recur across agent sessions and turn the
   mechanical ones into lint rules.
 - `mutmut-audit`: find Python test gaps with bounded mutation runs and survivor triage.
+- `plain-language` helps agents answer the user's question first and keep the details
+  the user needs to decide or act.
 - `pragmatic-gamedev-review`: review game and engine code for overengineering, runtime cost,
   iteration speed and debuggability.
 - `rex-delegate`: hand a self-contained task to another agent in a background Rex tab, then
