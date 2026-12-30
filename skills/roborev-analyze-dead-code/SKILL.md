@@ -7,7 +7,7 @@ description: "Find unused exports, unreachable paths, and stale code. Use for ro
 
 Read the files in the scope requested by the user before applying the instructions below. Report findings; do not modify code unless the user asks for changes.
 
-Source: [dead_code.txt](https://github.com/kenn-io/roborev/blob/31e2fa3cf17a9aa23a41e2a053f922e22680c6a0/internal/prompt/analyze/dead_code.txt). The upstream prompt below is preserved verbatim.
+Source: [dead_code.txt](https://github.com/kenn-io/roborev/blob/35821eb1129dfaa6b3aed970a47cdcd3780f0b2e/internal/prompt/analyze/dead_code.txt). The upstream prompt below is preserved verbatim.
 
 ## Instructions
 

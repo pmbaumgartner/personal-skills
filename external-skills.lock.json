@@ -6,28 +6,28 @@
     "skills/i-have-adhd/agents/gemini.toml": "e1a26c1b9f5772f8321f914407a0b1dfee47c20aa32fbb8c76e7b1d72a05f449",
     "skills/i-have-adhd/agents/openai.yaml": "fd5c754bdedd04a4c28fab73de1dec4c61887a65defa4f3d2a9c4a1a39020a93",
     "skills/roborev-analyze-api-design/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-api-design/SKILL.md": "0f3094a3680a7f338a7c2d3a25627e37c6de03bf754dfaa5d0c90f2c8693d277",
+    "skills/roborev-analyze-api-design/SKILL.md": "81684c524b2d99f086042d2e7af50444a8c7ad5f26485f9406a3e37949814bef",
     "skills/roborev-analyze-architecture/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-architecture/SKILL.md": "036ae437894f8d193662c7d4fb491ad2190b628ed54fd3efbe68c7af9250e201",
+    "skills/roborev-analyze-architecture/SKILL.md": "595682ff9d475af3a87a379db71fbbaf901a2ce511c52ea6da22560f9f8644c6",
     "skills/roborev-analyze-complexity/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-complexity/SKILL.md": "e434ca432a9b346d4a352fe9e041653839b7bd18f2035a76776bd57cebab2b06",
+    "skills/roborev-analyze-complexity/SKILL.md": "77676b9df1906a7755f34a0963787416328a1c39ef2614c17e4052f388a5f894",
     "skills/roborev-analyze-dead-code/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-dead-code/SKILL.md": "928343a7065cbe2aeb16a39008d738b13a02486f9e90456e5c9ab17238af0f45",
+    "skills/roborev-analyze-dead-code/SKILL.md": "06f8b4afc805caf3c0116034d4d230d9fd8520d4920901a6f624a2a4c3f945a9",
     "skills/roborev-analyze-duplication/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-duplication/SKILL.md": "d42f83f2e67c96d09af6b6171ec2e24006859c5ce2b696bde6cf0e4ba915415a",
+    "skills/roborev-analyze-duplication/SKILL.md": "404fe713c35a5f0f8d027e5be333acc2b1533b84bbaff2079bce4ed2cf3420fa",
     "skills/roborev-analyze-refactor/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-refactor/SKILL.md": "7d3058f298adea15581a6036283261e7f0459e4c6589748afc57fd3a049222ca",
+    "skills/roborev-analyze-refactor/SKILL.md": "92d00c5111e2964fa99ce63b550f10be381b8cb2f3a0595acb61d130d1b592c4",
     "skills/roborev-analyze-security/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-security/SKILL.md": "f4cdfdf1f141e36e160de3713ea5d57e7a22ecb69b1f1f72c3632ebb55821173",
+    "skills/roborev-analyze-security/SKILL.md": "2b6b8236925b05e9bff02836fa5442de803f76060afa73c37185e0b2c1bf2bdd",
     "skills/roborev-analyze-test-fixtures/LICENSE.txt": "f7440e20d28e4a11ed8ede489f90405e038b4da4d9281bcb1540bf9cde5d9c71",
-    "skills/roborev-analyze-test-fixtures/SKILL.md": "e4078fa77197a189837589b93d02444596598d8444f76d20a58c4361ada5db82",
+    "skills/roborev-analyze-test-fixtures/SKILL.md": "afe84dff202edebbc7f24f5d5a7cd29bb474ea6cc83ab19517239dfac4999c84",
     "skills/show-me/LICENSE.txt": "5f13c18ea00ea5c1384f41745feeca774079164f7f59a92e4ac0899ad217b26f",
     "skills/show-me/SKILL.md": "434a2346cc95e313b0d367d477dda2e23ba642dd2181757415a09500664af100",
     "skills/show-me/SOURCE.md": "f94f2ddf3387eeafb288506ec8481c212874f9d128c6e1e56cfb401c056a260a",
     "skills/show-me/agents/openai.yaml": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
     "skills/skill-creator-claude/LICENSE.txt": "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362",
     "skills/skill-creator-claude/SKILL.md": "866f43098c717c0ecd614e20e567a364204e623f299e03549876e95dd01e919a",
-    "skills/skill-creator-claude/SOURCE.md": "c480a1dc12e0c8ccc21a8f0257cfb1a7fd8504a3811cc5250ff45f4f9c18f463",
+    "skills/skill-creator-claude/SOURCE.md": "b4600c7fbb4cb9e104cae07dbdc6ec88e4255d5f568af10ef3bc2e60667ba649",
     "skills/skill-creator-claude/agents/analyzer.md": "bf68f4cac5a56c673a928c2e6d619586c5b93ea364026ab37547772cb45a663a",
     "skills/skill-creator-claude/agents/comparator.md": "fe1fc9787c495d864c5d6eada47396478572325fde1b33a96d78bf4b849b7a3e",
     "skills/skill-creator-claude/agents/grader.md": "57134da0c1a4eea33fbd74a1c9c44aa814f07d6bc64de303edb586f941e5d21a",
@@ -45,7 +45,7 @@
     "skills/skill-creator-claude/scripts/run_loop.py": "7bd6f674203168520517eec94c55f493c0d154339b061b4d7c0f0dad187d0f21",
     "skills/skill-creator-claude/scripts/utils.py": "3af8ae62c40c73ab712207436a0d9a981e845f25c5a7040229eb189cc8e45bb1",
     "skills/skill-creator-codex/SKILL.md": "77798a293dd35832cf1f9151527c260db1afc1eb3ec5e5044d7eff73beee2710",
-    "skills/skill-creator-codex/SOURCE.md": "44a188f4b22f91f87195f09d2c0870f4a09024352ca3a87692064eb2d03d9159",
+    "skills/skill-creator-codex/SOURCE.md": "335eec71996f80c7bcd68635b57dc53e721516c67206c5fc30acca20c09a0000",
     "skills/skill-creator-codex/agents/openai.yaml": "d07d21b93fcf3d4dc8d9a3399c05fc226a49a333a96d3e1c68b451b8dd9eade6",
     "skills/skill-creator-codex/assets/skill-creator-small.svg": "6591bf8ea9bb9435890dbdea299e0d2bd05f3aa893a335d26e4c535e93c8e7fb",
     "skills/skill-creator-codex/assets/skill-creator.png": "a4024b0306ddb05847e1012879d37aaf1e658205199da596f5145ed7a88d9162",
@@ -56,7 +56,7 @@
     "skills/skill-creator-codex/scripts/quick_validate.py": "c00bc75b31db6df63970d320a226bcc5467e71130d9e170826c33337a36e31e7",
     "skills/thermo-nuclear-code-quality-review/LICENSE.txt": "702f5f331b56aff0e33d8c7826df5202559f894145eb70355c6477b55b5bb8a0",
     "skills/thermo-nuclear-code-quality-review/SKILL.md": "7faca08b51b643b2ddd0836f92af15574444024685dcc1e677dbbb39ae8c9e8f",
-    "skills/thermo-nuclear-code-quality-review/SOURCE.md": "6b2a5bd30b322a8681e204cfe33f11240fea5cc84feb79c899ca902aafddabc6",
+    "skills/thermo-nuclear-code-quality-review/SOURCE.md": "6936005ac1a061d4b315e86a26452365ec5e4022c8b3ea509f45f23e4d7d8b25",
     "skills/tncqr2/references/thermo-nuclear-code-quality-review.LICENSE.txt": "702f5f331b56aff0e33d8c7826df5202559f894145eb70355c6477b55b5bb8a0",
     "skills/tncqr2/references/thermo-nuclear-code-quality-review.md": "7faca08b51b643b2ddd0836f92af15574444024685dcc1e677dbbb39ae8c9e8f"
   },
@@ -64,17 +64,17 @@
     "anthropic": {
       "path": "skills/skill-creator",
       "repository": "https://github.com/anthropics/skills.git",
-      "revision": "c82f95bc9d46711013adb11f692bcd915f559ce0"
+      "revision": "719bc4d770751e89b8937629f83a2f87bcdef070"
     },
     "codex": {
       "path": "codex-rs/skills/src/assets/samples/skill-creator",
       "repository": "https://github.com/openai/codex.git",
-      "revision": "fe973433d0067549b7a9ac483af722466478017d"
+      "revision": "cfbdbdcc4a6308425c91e70d30fca332f1bdd530"
     },
     "cursor": {
       "path": "cursor-team-kit/skills/thermo-nuclear-code-quality-review",
       "repository": "https://github.com/cursor/plugins.git",
-      "revision": "6e5454d3122958dd6a90e7299668a37cf2440ec3"
+      "revision": "af458a9b16b38f5777f6961c27cd628910380dfa"
     },
     "humanlayer": {
       "path": "plugins/show-me/skills/show-me",
@@ -89,7 +89,7 @@
     "roborev": {
       "path": "internal/prompt/analyze",
       "repository": "https://github.com/kenn-io/roborev.git",
-      "revision": "31e2fa3cf17a9aa23a41e2a053f922e22680c6a0"
+      "revision": "35821eb1129dfaa6b3aed970a47cdcd3780f0b2e"
     }
   }
 }
