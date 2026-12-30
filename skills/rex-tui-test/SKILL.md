@@ -47,37 +47,49 @@ keybindings in the disposable copy to reproduce conflicts.
 
 ## Drive the app and observe transitions
 
-Wait for a distinctive screen change before sending the next action. The
-example polls the visible rows with a deadline. On timeout, inspect the last
-frame and `rex block call -s "$session" -b "$pane" process` before retrying.
+For a sequence, run `scripts/rex-drive.lua` with the local `rex do`. Set
+`SKILL_DIR` to the directory containing this file. The helper checks the launch
+IDs in the JSON against the resolved Rex target before reading or changing the
+pane. Keep using the original full IDs even when a different pane has focus.
 
 ```sh
-wait_for_rex_text() {
-  rows=$(rex block call -s "$session" -b "$pane" size | jq -er '.rows')
-  for attempt in $(seq 1 50); do
-    rex capture -s "$session" -b "$pane" | tail -n "$rows" > "$run_dir/frame"
-    if grep -Fq -- "$1" "$run_dir/frame"; then return 0; fi
-    sleep 0.1
-  done
-  cat "$run_dir/frame" >&2
-  return 1
+rex do -s "$session" -b "$pane" "$SKILL_DIR/scripts/rex-drive.lua" \
+  --args - --json > "$run_dir/screens.json" <<JSON
+{
+  "session_id": "$session", "block_id": "$pane",
+  "steps": [
+    {"wait":"Job 1 queued"},
+    {"resize":[60,12]},
+    {"text":"/running"},
+    {"wait":"/running"},
+    {"keys":["enter"]},
+    {"wait":"Job 42 running"},
+    {"capture":"narrow"},
+    {"resize":[120,24]},
+    {"wait":"Job 60 queued"},
+    {"wait":"Job 42 running"},
+    {"capture":"wide"}
+  ]
 }
-
-wait_for_rex_text 'Job 1 queued'
-rex block call -s "$session" -b "$pane" resize '{"columns":60,"rows":12}'
-rex block call -s "$session" -b "$pane" size | jq -e '.columns == 60 and .rows == 12'
-rex send -s "$session" -b "$pane" '/running'
-wait_for_rex_text '/running'
-rex send-key -s "$session" -b "$pane" enter
-wait_for_rex_text 'Job 42 running'
-cp "$run_dir/frame" "$run_dir/narrow.txt"
-
-rex block call -s "$session" -b "$pane" resize '{"columns":120,"rows":24}'
-rex block call -s "$session" -b "$pane" size | jq -e '.columns == 120 and .rows == 24'
-wait_for_rex_text 'Job 60 queued'
-grep -F 'Job 42 running' "$run_dir/frame"
-cp "$run_dir/frame" "$run_dir/wide.txt"
+JSON
+jq -r '.narrow.text' "$run_dir/screens.json" > "$run_dir/narrow.txt"
+jq -r '.wide.text' "$run_dir/screens.json" > "$run_dir/wide.txt"
 ```
+
+Use one operation per step. `text` types a literal string, `keys` sends a list of
+Rex key names, and `resize` waits for the specified `[columns, rows]`. Follow a
+resize with a `wait` for text unique to the new layout to verify the redraw.
+`wait` matches a literal substring in the visible rows. Each `capture` needs a
+unique name and returns `columns`, `rows` and `text` under that name.
+
+Each wait or resize has five seconds by default. Set `"timeout": 2` alongside
+`steps` to change that deadline in seconds. A timeout exits nonzero with the
+step number and last visible frame on stderr. Check the pane and its process
+before retrying. Earlier steps may already have sent input. For arbitrary
+text, build the request with `jq --arg` or pass `--args @request.json` to avoid
+shell expansion.
+
+For one-off commands, keep the same `-s "$session" -b "$pane"` targets.
 
 - `rex send` sends exact text without Enter. Use `rex send-key` for individual
   presses such as `j`, `down`, `shift+tab` and `escape`. Sending a whole query can

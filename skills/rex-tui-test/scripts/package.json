@@ -4,7 +4,10 @@
   "type": "module",
   "bin": { "rex-shot": "rex-shot" },
   "engines": { "node": ">=22" },
-  "scripts": { "test": "node --test rex-shot.test.mjs" },
+  "scripts": {
+    "test": "node --test rex-shot.test.mjs",
+    "test:live": "node --test rex-drive.live.mjs"
+  },
   "dependencies": {
     "@napi-rs/canvas": "1.2.1",
     "anser": "2.4.0",
