@@ -195,6 +195,6 @@ See `lints/README.md` for running them in other repositories; each rule's YAML f
 ## Verification
 
 ```sh
-uv run --python '>=3.9' -m unittest discover -s tests -v
+uv run --python '>=3.14' -m unittest discover -s tests -v
 ast-grep test -c lints/sgconfig.yml --skip-snapshot-tests
 ```

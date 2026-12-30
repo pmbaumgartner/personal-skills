@@ -162,11 +162,13 @@ class ActivationTests(unittest.TestCase):
         self.assertFalse((self.active / "example").exists())
 
     def test_update_does_not_pull_dirty_checkout(self):
-        with patch.object(cli, "git", return_value=" M skills/example/SKILL.md"):
-            with patch.object(cli.subprocess, "run") as run:
-                with self.assertRaises(ValueError):
-                    cli.update()
-                run.assert_not_called()
+        with (
+            patch.object(cli, "git", return_value=" M skills/example/SKILL.md"),
+            patch.object(cli.subprocess, "run") as run,
+            self.assertRaises(ValueError),
+        ):
+            cli.update()
+        run.assert_not_called()
 
 
 if __name__ == "__main__":
