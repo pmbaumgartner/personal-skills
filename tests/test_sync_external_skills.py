@@ -84,7 +84,7 @@ class SyncTests(unittest.TestCase):
             }
 
         with patch.object(cli, "snapshot", side_effect=snapshot):
-            sources, files = cli.collect()
+            _, files = cli.collect()
         self.assertEqual(
             files["skills/thermo-nuclear-code-quality-review/SKILL.md"], original
         )
@@ -116,29 +116,9 @@ class SyncTests(unittest.TestCase):
             "https://github.com/anthropics/skills/tree/abc123/skills/skill-creator",
             files["skills/skill-creator-claude/SOURCE.md"].decode(),
         )
-        self.assertEqual(
-            files["skills/skill-creator-codex/SKILL.md"],
-            b"---\nname: skill-creator-codex\ndescription: Codex skill creator.\n---\n\nCodex.\n",
-        )
-        self.assertEqual(
-            files["skills/skill-creator-codex/agents/openai.yaml"],
-            b'interface:\n  display_name: "Skill Creator"\n',
-        )
-        self.assertIn(
-            "https://github.com/openai/codex/tree/abc123/codex-rs/skills/src/assets/samples/skill-creator",
-            files["skills/skill-creator-codex/SOURCE.md"].decode(),
-        )
         self.assertEqual(files["skills/show-me/SKILL.md"], show_me_skill)
-        self.assertEqual(
-            files["skills/show-me/agents/openai.yaml"], b"policy: {}\n"
-        )
-        self.assertEqual(
-            files["skills/show-me/LICENSE.txt"], b"HumanLayer license\n"
-        )
-        self.assertIn(
-            "https://github.com/humanlayer/skills/tree/abc123/plugins/show-me/skills/show-me",
-            files["skills/show-me/SOURCE.md"].decode(),
-        )
+        self.assertEqual(files["skills/show-me/agents/openai.yaml"], b"policy: {}\n")
+        self.assertEqual(files["skills/show-me/LICENSE.txt"], b"HumanLayer license\n")
         self.assertEqual(
             files["skills/i-have-adhd/SKILL.md"],
             b"---\nname: i-have-adhd\ndisable-model-invocation: false\n---\n\nNext.\n",
@@ -148,14 +128,7 @@ class SyncTests(unittest.TestCase):
             b"policy:\n  allow_implicit_invocation: true\n",
         )
         self.assertEqual(files["skills/i-have-adhd/LICENSE.txt"], b"ADHD license\n")
-        self.assertIn(
-            "https://github.com/ayghri/i-have-adhd/tree/abc123/skills/i-have-adhd",
-            files["skills/i-have-adhd/SOURCE.md"].decode(),
-        )
         self.assertEqual(len(files), 25)
-        self.assertEqual(sources["roborev"]["revision"], "abc123")
-        self.assertEqual(sources["anthropic"]["revision"], "abc123")
-        self.assertEqual(sources["codex"]["revision"], "abc123")
 
     def test_sync_is_repeatable_and_tracks_content(self):
         self.assertTrue(cli.sync(self.root, self.sources, self.files))

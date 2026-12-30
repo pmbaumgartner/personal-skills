@@ -23,6 +23,8 @@ This repository continues the history of `kata-workflow`.
 - `mine-lint-candidates`: find review findings that recur across agent sessions and turn the
   mechanical ones into lint rules.
 - `mutmut-audit`: find Python test gaps with bounded mutation runs and survivor triage.
+- `plain-language` helps agents answer the user's question first and keep the details
+  the user needs to decide or act.
 - `pragmatic-gamedev-review`: review game and engine code for overengineering, runtime cost,
   iteration speed and debuggability.
 - `rex-delegate`: hand a self-contained task to another agent in a background Rex tab, then
@@ -78,6 +80,8 @@ skills enable thermo-nuclear-code-quality-review
 skills disable thermo-nuclear-code-quality-review
 skills invocation thermo-nuclear-code-quality-review
 skills invocation thermo-nuclear-code-quality-review manual
+skills pin plain-language
+skills unpin plain-language
 skills update
 ```
 
@@ -94,6 +98,29 @@ invoked. Enabling a skill does not change its invocation setting.
 `skills invocation <name> manual|auto` sets it for every agent at once, through
 `disable-model-invocation` in `SKILL.md` (Claude Code and Pi) and
 `policy.allow_implicit_invocation` in `agents/openai.yaml` (Codex).
+
+Pinning tells agents to load a skill at the start of every conversation. It suits
+short skills that hold standing instructions, such as `plain-language`.
+`skills pin <name>` enables the skill and adds its name to a marked block in
+`~/.agents/AGENTS.md`:
+
+```markdown
+<!-- skills:pinned:start (written by "skills pin"; edits inside are replaced) -->
+## Pinned skills
+
+Before your first reply in each conversation, load these skills and follow them throughout: `plain-language`.
+<!-- skills:pinned:end -->
+```
+
+The command changes only the text between the markers, so the rest of the file is
+yours, and you can move the block. `skills unpin <name>` removes the name, and
+removes the block when no names are left. `skills disable` unpins the skill too.
+A pinned skill needs `auto` invocation, because the agent loads it on its own.
+`skills list` marks pinned skills and flags a pin that agents cannot load.
+
+Pinning works only if your agents read `~/.agents/AGENTS.md`. One way is to link
+`~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` to it. Each pinned skill adds a
+load step to every conversation, so pin only what should apply to every reply.
 
 Invoke an enabled skill explicitly, whatever its invocation setting:
 
@@ -169,6 +196,6 @@ See `lints/README.md` for running them in other repositories; each rule's YAML f
 ## Verification
 
 ```sh
-uv run --python '>=3.9' -m unittest discover -s tests -v
+uv run --python '>=3.14' -m unittest discover -s tests -v
 ast-grep test -c lints/sgconfig.yml --skip-snapshot-tests
 ```

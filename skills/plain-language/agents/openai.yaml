@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plain Language"
+  short_description: "Make answers easy to find, understand and use"
+  default_prompt: "Use $plain-language for the rest of this conversation. Lead with the answer and keep the details I need to act on it."
